@@ -2003,3 +2003,7 @@ small stand-ins for Supabase's `auth` schema and roles.
   `https://kdijwjxsarjwjfuexpds.supabase.co/auth/v1/callback`. Still to check
   after that: the admin invite row, the storage bucket, the redirect back to
   the site, then adding a song and the admin page.
+- 2026-11-15, later: Andrew added the callback address to his Google client
+  and reports sign-in and the site working. Not seen by me (I can't sign in
+  as him): adding a song (which needs the `songs` storage bucket) and the
+  admin page against real data.
