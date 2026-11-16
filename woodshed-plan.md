@@ -1987,3 +1987,19 @@ small stand-ins for Supabase's `auth` schema and roles.
 8. **Invite people** from the admin page. Songs saved in a browser library
    before this are not moved over by themselves; paste their links again
    (as admin you have no daily limit).
+
+### §22.7 Switched on (2026-11-15)
+
+- Andrew's project: `https://kdijwjxsarjwjfuexpds.supabase.co`, publishable
+  key on Vercel as `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY`
+  (production). He confirmed the sharing permission and the admin email.
+- Checked from outside: Google is enabled in Supabase, the schema is loaded
+  (`is_member()` answers, `songs` exists).
+- Committed (`dbea74f`), pushed, deployed. The live site shows the sign-in
+  page; the import function answers "Sign in to add songs." to anonymous
+  calls.
+- **Blocked:** "Sign in with Google" ends at Google's "Error 400:
+  redirect_uri_mismatch": the Google client lacks
+  `https://kdijwjxsarjwjfuexpds.supabase.co/auth/v1/callback`. Still to check
+  after that: the admin invite row, the storage bucket, the redirect back to
+  the site, then adding a song and the admin page.
