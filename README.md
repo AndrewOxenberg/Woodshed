@@ -18,9 +18,9 @@ Vite, React and TypeScript around it.
 | 2b | Chords view (lyrics with chords, capo, simplify, diagrams, autoscroll, print), detect chords | Done |
 | 2c | Bar menu, track autoswitch, rearrange buttons | Done |
 | 3a | Play along with the song's YouTube recordings, synced bar by bar | Done |
-| 3b | Uploaded audio (any speed, pitch shift), tap-along sync, stems | Next |
+| 3b | Your own recording (any speed, pitch shift), tap sync; stems later | Done |
 | 4 | Tab editor and revisions | Planned |
-| 5 | Accounts and a shared library (Google sign-in, upload limits, admin) | Designed, not built |
+| 5 | Accounts and a shared library (Google sign-in, upload limits, admin) | Built, off until a Supabase project is connected |
 | 6 | AI transcription from audio | Planned |
 
 `woodshed-plan.md` is the plan and the running record: what each feature
@@ -54,6 +54,9 @@ does, why it was built that way, and what was measured in the browser.
   synth: the full mix, a backing track without your part, or a
   playthrough. It plays by default; the tab follows the video bar by bar, with speed, loop and
   transpose. V switches back and forth.
+- **Your own recording.** Add an audio file to any song: any speed in 1%
+  steps, "shift the sound" moves its pitch too, and tap sync lines it up
+  (one tap on bar 1 when Songsterr has timing for the song).
 - **Bar menu.** The ⋮ under any bar: loop it, play from it, or choose which
   track it shows.
 - **Count-in and metronome.**
@@ -151,3 +154,45 @@ The browser checks and their measurements are in the plan, §12.3, §13.5 and
 
 No license yet: all rights reserved. alphaTab is MPL-2.0 and lamejs is
 LGPL; both are used unmodified from npm.
+
+## Shared library (optional)
+
+With a Supabase project connected, the hosted site becomes one library for
+everyone you invite: Google sign-in, five adds per person per 24 hours, and
+an admin page. Without one, nothing changes. The database rules are in
+`supabase/schema.sql` and tested in `tools/supabase.test.mjs`.
+
+To switch it on:
+
+1. **Decide on sharing.** Handing tabs (including ones copied from
+   Songsterr) to other people is distribution; check that Songsterr's
+   permission covers it (§13.3). Invite-only among friends lowers the
+   exposure.
+2. **Create a Supabase project** at supabase.com (the free plan is
+   enough). Pick a region near you and keep the database password to
+   yourself; Woodshed never needs it.
+3. **Load the schema.** In the project: SQL Editor, New query, paste all of
+   `supabase/schema.sql`, Run. Then run this one line with your Google
+   address: `insert into public.invites (email, role) values
+   ('you@gmail.com', 'admin');`
+4. **Make a Google sign-in client.** console.cloud.google.com, a new
+   project, then APIs & Services: OAuth consent screen (External, app name
+   Woodshed, your email; scopes email, profile, openid). Credentials,
+   Create credentials, OAuth client ID, Web application. Authorized redirect
+   URI: `https://<your-project-ref>.supabase.co/auth/v1/callback` (the ref is
+   in your Supabase URL). Copy the client ID and secret.
+5. **Turn on Google in Supabase.** Authentication, Sign In / Providers,
+   Google: on, paste the client ID and secret. Authentication, URL
+   Configuration: Site URL `https://woodshed-black.vercel.app`; Redirect URLs
+   add `https://woodshed-black.vercel.app/**`.
+6. **Send me two values** from Project Settings, API: the **Project URL**
+   and the **anon public key**. Both are meant to be public (the anon key
+   ships in the page; the database rules are what protect the data). Never
+   send the service_role key or the database password.
+7. **I then** set them on Vercel (`VITE_SUPABASE_URL`,
+   `VITE_SUPABASE_ANON_KEY`), deploy, and **you sign in once** with Google
+   (I can't sign in as you). Then we check together: your library, adding a
+   song, the admin page, and an invited friend's account.
+8. **Invite people** from the admin page. Songs saved in a browser library
+   before this are not moved over by themselves; paste their links again
+   (as admin you have no daily limit).

@@ -95,7 +95,7 @@ async function fetchChordSheet(songId, dir, log) {
 }
 
 /** A song saved before chord sheets were imported gets its sheet now (one extra request). */
-async function ensureChordSheet(dir, log) {
+export async function ensureChordSheet(dir, log = () => {}) {
   const meta = JSON.parse(await readFile(join(dir, 'meta.json'), 'utf8'));
   if (!meta.hasChords || (await exists(join(dir, 'chords.chordpro'))) || (await exists(join(dir, 'chords.json')))) return;
   log('Fetching the chord sheet this saved song is missing...');

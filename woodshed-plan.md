@@ -5,7 +5,7 @@ paid, with nothing behind a paywall. This file is the running record. Sections
 are numbered so code comments can cite them (`// §7.3`). Add a section before
 building a feature, then record what was verified.
 
-Last updated: 2026-11-13.
+Last updated: 2026-11-15.
 
 ---
 
@@ -472,6 +472,9 @@ Write `probe/` scripts and record results in `FINDINGS.md`.
 - 2026-11-13: Andrew's report: blank page on the way back to the library,
   a crash on drum tracks, no audio on bake shop, songs opening on drums.
   Fixed, with the recording now playing by default (§19).
+- 2026-11-15: 3b (your own recording, any speed and pitch, tap sync) built
+  and checked (§20). Quick fixes done (§21). Phase 5 built behind a switch,
+  database rules tested in PGlite; waiting on Andrew's accounts (§22).
 
 ---
 
@@ -1715,3 +1718,272 @@ and to https://woodshed-black.vercel.app. Checked on the live site: the
 Come As You Are link imported through Vercel with its chord sheet, lyric
 lines and 70 recordings; the song opened on Rhythm Guitar with the full mix
 loaded; its drum track drew; back to the library worked with no errors.
+
+---
+
+## §20 Phase 3, second slice: your own recording (2026-11-15)
+
+Written before the code. 3a plays YouTube videos, which cannot change pitch
+and only play at YouTube's speeds (§4.2). 3b plays an audio file you add.
+
+### §20.1 Adding a recording
+
+- The Recording panel gets **Your recording: Add an audio file** (MP3, M4A,
+  AAC, WAV, OGG, FLAC; up to 60 MB). One per song; adding another replaces
+  it. It works for uploaded tabs too, which have no Songsterr videos.
+- Kept with the song: on disk next to `score.gp` (local copy), in the
+  browser library (hosted copy, a new `audio` store, IndexedDB version 3).
+
+### §20.2 Playing it
+
+- The same external-media path as the videos (§18.2), with an `<audio>`
+  element instead of YouTube behind the handler, so the cursor, loop, seek
+  and follow scrolling work the same way.
+- **Speed**: any speed from 15% to 175% in 1% steps. The browser stretches
+  time and keeps the pitch (`preservesPitch`).
+- **Pitch**: Transpose's "Shift the sound" moves the recording too. The file
+  is resampled once for that shift (an OfflineAudioContext playing it at
+  2^(n/12)), which moves pitch and tempo together; the element then plays
+  that copy at speed ÷ 2^(n/12) with pitch kept, which puts the tempo back.
+  Speed and pitch stay independent. The copy is made again only when the
+  shift changes.
+
+### §20.3 Lining it up with the tab (tap sync)
+
+- **Sync** in the panel shows a strip under the toolbar: play the
+  recording and press **T** (or the Tap button) on the first beat of each
+  bar as it comes, starting with the first bar. Taps can stop at any point.
+- Between and after taps the timing follows a reference: **Songsterr's
+  full-mix points** when the song has them, so one tap on the first bar
+  lines up the whole song; otherwise **the tab's own tempo**, so a song that
+  speeds up or slows down needs a tap every few bars. With taps at bars a
+  and b, the bars between are spread in proportion to the reference; before
+  the first tap and after the last the nearest pair's ratio carries on.
+- **Nudge** moves everything 10 ms earlier or later; **Clear** starts over.
+  Taps are saved with the recording.
+
+### §20.4 Not in this slice
+
+- Stems (split a recording into guitar, bass, drums, vocals) need a
+  separation model too heavy for the browser. Later, on the desktop.
+
+### §20.5 Checks
+
+- Add an MP3 to Earrings. Sync with one tap on bar 1 (Songsterr reference):
+  the bar readout matches the recording at several moments.
+- Speed 63% plays at 0.63 with pitch kept; shift +2 plays two semitones up
+  at the same tempo (measure the recording's position against wall time,
+  and the pitch with an analyser on a known note).
+- A song with no Songsterr points: taps every few bars, then the cursor
+  follows.
+- Reload: the recording and its taps are still there; hosted build too.
+- `npx tsc`, `npm test`, `npm run build`.
+
+### §20.6 Results (2026-11-15)
+
+Built and checked in the browser (local copy). Test recordings were the
+song's own synth rendered to WAV with 2.5 s of silence in front, so every
+bar's true start in the file is known; they were removed afterwards.
+
+- **Tab-tempo reference** (uploaded Earrings text tab, no Songsterr data):
+  one tap at bar 1 (2.503 s) and the tab sat on the recording's bar at
+  7.9 s, 10.9 s and 13.9 s, within 0.01 s each time.
+- **Songsterr reference** (Songsterr Earrings, 148.5 s): one tap at bar 1,
+  then checked at bars 5, 25 and 45: right bar every time, 0.02, 0.15 and
+  0.12 s off. Songsterr's points come from the real recording, which is not
+  quite the synth's exact tempo; a file of the real recording should sit
+  closer.
+- **Speed 63%**: the song moved 0.62 s per second (the element at 0.63, pitch
+  kept).
+- **Pitch +2 at 63%**: the resampled copy is 1.1225 times shorter
+  (2^(2/12)), the element plays at 0.5613 (0.63 ÷ 1.1225), the song still
+  moved 0.61 s per second, and the tab stayed on the right bar.
+- After a reload the recording and its tap were still there and lined up.
+  **Found and fixed:** on reload the sync was worked out before the player
+  knew the song's bars, so the recording never started; it now waits for
+  them.
+- **Found and fixed:** three quick Nudge clicks moved it only 10 ms (each
+  click started from the same old value; fast taps could drop one the same
+  way). Now +30 ms.
+- Remove takes the song back to its YouTube full mix.
+
+Not checked: pitch was not measured by ear or analyser (it follows from the
+resampling, whose length was measured); the hosted copy's browser storage is
+checked with the quick fixes (§21); only WAV files were added.
+
+---
+
+## §21 Quick fixes from the known gaps (2026-11-15)
+
+Written before the code.
+
+1. **Green spreads to other marks (§16.6).** alphaTab colours all of a
+   beat's marks above the staff together, so a tempo mark or dynamic on a
+   beat with a detected name turned green. Fix: keep colouring the beat, but
+   when alphaTab's drawing lands on the page, put every mark in that colour
+   that is not one of the detected names back to the normal ink.
+2. **Old songs in a browser library (§18.5).** Songs saved in a browser
+   before chord sheets and recordings have none there. When such a Songsterr
+   song is opened, the page fetches its extras through the import function
+   once, quietly, and keeps them. The local copy does the same for a missing
+   chord sheet when a song is opened.
+3. **Anyone can use the import function (§14.5).** A password on that
+   function only, switched on by setting `IMPORT_PASSWORD` on Vercel. Unset,
+   nothing changes. Set, the link box asks for it once and the browser keeps
+   it.
+4. **Print the chord sheet (§16.6)** and **drag to reorder (§17.5)** were
+   never tried: try them.
+
+### §21.5 Results (2026-11-15)
+
+1. **Green only on detected names.** On Sprinter with Detect chords on,
+   alphaTab's drawing has `fill="#2F9E5B"` on every mark of those beats; after
+   the fix, 14 green marks remain and all 14 are chord names (E♭m, F7, B♭m,
+   F7/E♭ …); the "= 140" tempo text is back to the ink colour.
+2. **Old songs.** Hosted build: with Earrings' extras made to look like a
+   pre-§18 save (no recordings), opening it made one call to the import
+   function, stored its 17 recordings and played the full mix. The local
+   copy fetches a missing chord sheet when a song is opened.
+3. **Import password.** Against the function itself: unset → open as
+   before; set → no key and a wrong key both get 401 "needs the import
+   password"; the right key goes through. In the hosted build's library a
+   401 shows a password box; after Save the next Add sent the key. It does
+   nothing until `IMPORT_PASSWORD` is set on Vercel.
+4. **Print**: the print stylesheet applied on screen hides the top bar,
+   transport, controls and hints, turns the page white with black chords and
+   words, and lets the whole sheet run on (no inner scroll). The print dialog
+   itself was not opened.
+   **Drag to reorder**: native drag and drop did nothing under a real mouse
+   drag (and never works on phones), so it was replaced by dragging the ⠿
+   grip with pointer events. A real drag of Download onto Loop moved it to
+   second place in the list and the toolbar.
+5. **Hosted storage for your own recording** (§20.6's open item): the browser
+   library upgraded to version 3 with a `recordings` store; a WAV added there
+   was kept (2.6 MB) and Remove deleted it.
+
+`npx tsc` clean, `npm test` 40 passing, `npm run build` succeeds.
+
+---
+
+## §22 Phase 5: the shared library, built as far as it goes without accounts (2026-11-15)
+
+Written before the code. The design is §13.3. Andrew asked for everything
+that can be done before his Supabase project and Google client exist, then
+a list of what he has to do. No Docker here, so Supabase itself cannot run
+locally; the database part is tested in PGlite (real Postgres in Node) with
+small stand-ins for Supabase's `auth` schema and roles.
+
+### §22.1 Off until switched on
+
+- The shared library is used only when the build has `VITE_SUPABASE_URL`
+  and `VITE_SUPABASE_ANON_KEY`. Without them the site behaves exactly as now
+  (library in the browser). The local copy (`npm run dev`) keeps its disk
+  library either way.
+
+### §22.2 Database (`supabase/schema.sql`, run once in Supabase's SQL editor)
+
+- `profiles`: one per Google account that signs in (created by a trigger):
+  email, name, `role` (`admin`/`member`), `daily_limit` (5), `allowed`,
+  `blocked`, joined.
+- `invites`: the allowlist (email, role). Invite-only to start (§13.3
+  suggestion 1); `settings.open_signup` opens it later in one switch. The
+  admin is the first invite, with role `admin`.
+- `songs`: the same ids as now (`songsterr-<song>-r<rev>`,
+  `file-<name>-<hash>`), so the same song or file is stored once (§13.3
+  duplicates); title, artist, kind, instruments, default track, link,
+  revision, format, note, `added_by`, `added_at`.
+- `reports`: "report this tab" (§13.3 suggestion 2).
+- Files in a private storage bucket `songs`: `<id>/score.gp` and
+  `<id>/extras.json`.
+- Rules (row-level security), enforced by the database, not the page:
+  members read every song and file; adding needs fewer than `daily_limit`
+  songs added in the last 24 hours (rolling, §13.3 suggestion 3), admins
+  unlimited; members cannot change their own role, limit or block; admins
+  manage users, invites, songs and reports; blocked or uninvited accounts
+  see nothing.
+
+### §22.3 The site
+
+- Signed out: a sign-in page with **Sign in with Google**. Signed in but not
+  invited, or blocked: a page saying so, with the email used.
+- The library shows everyone's songs, who added each, and "n of 5 left
+  today". Adding a file or a Songsterr link uploads `score.gp` and its
+  extras to the shared library; a song already there just opens.
+- Favorites, settings, last track and speed stay per browser for now, and
+  so does your own recording (§20), which is personal audio.
+- **Admin** page (`#/admin`, admins only): invites (add, remove), users
+  (songs added, limit, block), songs (remove), reports.
+- The Songsterr import function, when the server has the Supabase settings,
+  accepts only signed-in members who can still add today. That replaces the
+  import password (§21.3) for the hosted site.
+
+### §22.4 Checks possible now
+
+- PGlite: the schema loads; members read, strangers and blocked accounts
+  don't; the sixth add in 24 hours is refused and the first add of the next
+  day is not; admins are unlimited; a member cannot raise their own limit;
+  the same song id twice is one row.
+- `npx tsc`, `npm test`, `npm run build` with and without the switch; the
+  site unchanged without it.
+- Not possible until the project exists: Google sign-in, storage uploads,
+  the function's token check, the admin page against real data.
+
+### §22.5 Results (2026-11-15)
+
+- **Database rules, in PGlite** (`tools/supabase.test.mjs`, part of
+  `npm test`): a new sign-in gets a profile with its invite's role; five adds
+  in 24 hours, the sixth refused by the database, five again once the first
+  ones are 25 hours old; who added a song is stamped by the database; a
+  stranger and a blocked account see no songs and can add none; an invite
+  added later lets an account in; a member cannot raise their own limit or
+  invite anyone, the admin can, and has no limit; one row per song id; only
+  the admin removes; song files follow the same rules.
+- **Import function**: with the Supabase settings on the server it asks
+  Supabase's `can_add()` with the caller's own token: no sign-in 401, a
+  stale sign-in 401, no adds left or not invited 403, allowed passes,
+  Supabase unreachable 503 (tested with a stand-in reply).
+- **Switch**: the normal build is unchanged, and the Supabase client sits in
+  its own chunk that the normal build never loads. A build with (fake)
+  settings shows the sign-in page instead of the library, and the admin
+  page sits behind it too.
+- `npx tsc` clean, `npm test` 48 passing, `npm run build` succeeds with and
+  without the switch.
+- **Not tested, needs the real project:** Google sign-in, the
+  not-invited and blocked pages with a real account, uploads to storage,
+  the library and admin page against real data, and the function's token
+  check against Supabase itself.
+
+### §22.6 What Andrew does to switch it on
+
+1. **Decide on sharing.** Handing tabs (including ones copied from
+   Songsterr) to other people is distribution; check that Songsterr's
+   permission covers it (§13.3). Invite-only among friends lowers the
+   exposure.
+2. **Create a Supabase project** at supabase.com (the free plan is
+   enough). Pick a region near you and keep the database password to
+   yourself; Woodshed never needs it.
+3. **Load the schema.** In the project: SQL Editor, New query, paste all of
+   `supabase/schema.sql`, Run. Then run this one line with your Google
+   address: `insert into public.invites (email, role) values
+   ('you@gmail.com', 'admin');`
+4. **Make a Google sign-in client.** console.cloud.google.com, a new
+   project, then APIs & Services: OAuth consent screen (External, app name
+   Woodshed, your email; scopes email, profile, openid). Credentials,
+   Create credentials, OAuth client ID, Web application. Authorized redirect
+   URI: `https://<your-project-ref>.supabase.co/auth/v1/callback` (the ref is
+   in your Supabase URL). Copy the client ID and secret.
+5. **Turn on Google in Supabase.** Authentication, Sign In / Providers,
+   Google: on, paste the client ID and secret. Authentication, URL
+   Configuration: Site URL `https://woodshed-black.vercel.app`; Redirect URLs
+   add `https://woodshed-black.vercel.app/**`.
+6. **Send me two values** from Project Settings, API: the **Project URL**
+   and the **anon public key**. Both are meant to be public (the anon key
+   ships in the page; the database rules are what protect the data). Never
+   send the service_role key or the database password.
+7. **I then** set them on Vercel (`VITE_SUPABASE_URL`,
+   `VITE_SUPABASE_ANON_KEY`), deploy, and **you sign in once** with Google
+   (I can't sign in as you). Then we check together: your library, adding a
+   song, the admin page, and an invited friend's account.
+8. **Invite people** from the admin page. Songs saved in a browser library
+   before this are not moved over by themselves; paste their links again
+   (as admin you have no daily limit).

@@ -1,13 +1,19 @@
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Library } from './library/Library.tsx';
 import { PlayerPage } from './player/PlayerPage.tsx';
 import { getPrefs, resolvedTheme, usePrefs } from './prefs.ts';
+import { sharedOn } from './shared/config.ts';
 import './styles.css';
 
-type Route = { page: 'library' } | { page: 'song'; id: string; track: number | null };
+// The shared library's sign-in and admin page load only when it is switched on (plan §22.1).
+const AuthGate = lazy(() => import('./shared/Auth.tsx'));
+const AdminPage = lazy(() => import('./shared/Admin.tsx'));
+
+type Route = { page: 'library' } | { page: 'admin' } | { page: 'song'; id: string; track: number | null };
 
 function parseRoute(hash: string): Route {
+  if (sharedOn && hash === '#/admin') return { page: 'admin' };
   const m = hash.match(/^#\/song\/((?:songsterr|file)-[a-z0-9-]+)(?:\/(\d+))?$/);
   return m ? { page: 'song', id: m[1], track: m[2] !== undefined ? Number(m[2]) : null } : { page: 'library' };
 }
@@ -36,9 +42,15 @@ function App() {
   const theme = resolvedTheme(prefs.theme);
   document.documentElement.dataset.theme = theme;
 
-  return route.page === 'song'
+  const page = route.page === 'song'
     ? <PlayerPage key={route.id} id={route.id} track={route.track} theme={theme} />
-    : <Library />;
+    : route.page === 'admin' ? <AdminPage /> : <Library />;
+  if (!sharedOn) return page;
+  return (
+    <Suspense fallback={<div className="gate"><p className="gate-note" role="status">Loading…</p></div>}>
+      <AuthGate>{page}</AuthGate>
+    </Suspense>
+  );
 }
 
 createRoot(document.getElementById('root')!).render(<App />);

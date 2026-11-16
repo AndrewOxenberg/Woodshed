@@ -1,3 +1,4 @@
+import { sharedOn } from './shared/config.ts';
 // Library access. Plan §12.1 (local API on disk) and §14.1 (in the browser, hosted build).
 
 export type Instrument = 'guitar' | 'bass' | 'drums' | 'other';
@@ -17,6 +18,8 @@ export interface SongEntry {
   revisionId?: number;
   originalName?: string;
   note?: string;
+  /** Shared library: who added it (§22.3). */
+  addedBy?: string;
 }
 
 /** A YouTube recording synced to the song. Plan §18.1. */
@@ -42,6 +45,20 @@ export interface SongExtras {
 
 export const NO_EXTRAS: SongExtras = { chordpro: null, lyricLines: {}, videos: [] };
 
+/** Your own recording of a song, and how it lines up with the tab. Plan §20. */
+export interface OwnRecording {
+  name: string;
+  type: string;
+  size: number;
+  /** "Pass n of the song starts this many ms into the recording", from tapping. */
+  taps: { pass: number; ms: number }[];
+  /** Nudge, added to every point. */
+  offsetMs: number;
+  addedAt: string;
+}
+
+export const MAX_RECORDING = 60 * 1024 * 1024;
+
 async function json<T>(res: Response): Promise<T> {
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(body.error ?? `Request failed (${res.status})`);
@@ -58,6 +75,18 @@ const local = {
     return new Uint8Array(await res.arrayBuffer());
   },
   getExtras: (id: string) => fetch(`/api/library/${id}/extras`).then((r) => json<SongExtras>(r)),
+  getRecording: (id: string) => fetch(`/api/library/${id}/recording`).then((r) => json<OwnRecording | null>(r)),
+  async getRecordingAudio(id: string): Promise<Blob> {
+    const res = await fetch(`/api/library/${id}/recording/audio`);
+    if (!res.ok) throw new Error('Could not load the recording.');
+    return res.blob();
+  },
+  saveRecording: (id: string, file: File) =>
+    fetch(`/api/library/${id}/recording?name=${encodeURIComponent(file.name)}`, { method: 'PUT', body: file }).then((r) => json<OwnRecording>(r)),
+  saveRecordingSync: (id: string, sync: Pick<OwnRecording, 'taps' | 'offsetMs'>) =>
+    fetch(`/api/library/${id}/recording/sync`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(sync) })
+      .then((r) => json<OwnRecording>(r)),
+  deleteRecording: (id: string) => fetch(`/api/library/${id}/recording`, { method: 'DELETE' }).then((r) => json<{ ok: true }>(r)),
   uploadFile: (file: File) =>
     fetch(`/api/library/files?name=${encodeURIComponent(file.name)}`, { method: 'POST', body: file })
       .then((r) => json<{ entry: SongEntry }>(r)),
@@ -67,18 +96,29 @@ const local = {
   deleteSong: (id: string) => fetch(`/api/library/${id}`, { method: 'DELETE' }).then((r) => json<{ ok: true }>(r)),
 };
 
-// The hosted build keeps its library in the browser (plan §14.1); loaded only there.
-const browser = () => import('./library/browserStore.ts');
+// The hosted build keeps its library in the browser (plan §14.1), or in the shared library when
+// that is switched on (§22.1); loaded only there.
+const browser = () => (sharedOn ? import('./library/sharedStore.ts') : import('./library/browserStore.ts'));
 const hosted = !import.meta.env.DEV;
 
-/** Where songs are kept: this browser (hosted build) or library/ on disk (npm run dev). */
-export const libraryWhere: 'browser' | 'disk' = hosted ? 'browser' : 'disk';
+/** Where songs are kept: the shared library, this browser (hosted build) or library/ on disk (npm run dev). */
+export const libraryWhere: 'shared' | 'browser' | 'disk' = !hosted ? 'disk' : sharedOn ? 'shared' : 'browser';
 
 export const listSongs = () => (hosted ? browser().then((b) => b.listSongs()) : local.listSongs());
 export const getSong = (id: string) => (hosted ? browser().then((b) => b.getSong(id)) : local.getSong(id));
 export const getScore = (id: string) => (hosted ? browser().then((b) => b.getScore(id)) : local.getScore(id));
 export const getExtras = (id: string): Promise<SongExtras> =>
   (hosted ? browser().then((b) => b.getExtras(id)) : local.getExtras(id)).catch(() => NO_EXTRAS);
+export const getRecording = (id: string): Promise<OwnRecording | null> =>
+  (hosted ? browser().then((b) => b.getRecording(id)) : local.getRecording(id)).catch(() => null);
+export const getRecordingAudio = (id: string) => (hosted ? browser().then((b) => b.getRecordingAudio(id)) : local.getRecordingAudio(id));
+export const saveRecording = (id: string, file: File) => {
+  if (file.size > MAX_RECORDING) return Promise.reject(new Error('That file is too large (60 MB limit).'));
+  return hosted ? browser().then((b) => b.saveRecording(id, file)) : local.saveRecording(id, file);
+};
+export const saveRecordingSync = (id: string, sync: Pick<OwnRecording, 'taps' | 'offsetMs'>) =>
+  (hosted ? browser().then((b) => b.saveRecordingSync(id, sync)) : local.saveRecordingSync(id, sync));
+export const deleteRecording = (id: string) => (hosted ? browser().then((b) => b.deleteRecording(id)) : local.deleteRecording(id));
 export const uploadFile = (file: File) => (hosted ? browser().then((b) => b.uploadFile(file)) : local.uploadFile(file));
 export const importSongsterr = (link: string) =>
   (hosted ? browser().then((b) => b.importSongsterr(link)) : local.importSongsterr(link));
@@ -93,3 +133,11 @@ export function openingTrack(song: SongEntry, remembered: number | undefined, wa
   if (!wantDrums && song.instruments.drums.includes(remembered)) return song.defaultTrack;
   return remembered;
 }
+
+/** The hosted copy's import function asked for its password (§21.3). */
+export const isPasswordNeeded = (e: unknown) => !!(e as { needPassword?: boolean } | null)?.needPassword;
+export const setImportPassword = (password: string) => import('./library/browserStore.ts').then((b) => b.setImportPassword(password));
+
+/** Shared library only (§22.3). */
+export const reportSong = (id: string, reason: string) => import('./library/sharedStore.ts').then((s) => s.reportSong(id, reason));
+export const addsLeft = () => (sharedOn ? import('./library/sharedStore.ts').then((s) => s.addsLeft()) : Promise.resolve(null));

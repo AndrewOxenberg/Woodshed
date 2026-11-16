@@ -14,11 +14,13 @@
   "dependencies": {
     "@breezystack/lamejs": "1.2.7",
     "@coderline/alphatab": "1.9.0",
+    "@supabase/supabase-js": "2.119.0",
     "react": "18.3.1",
     "react-dom": "18.3.1"
   },
   "devDependencies": {
     "@coderline/alphatab-vite": "1.9.0",
+    "@electric-sql/pglite": "0.5.16",
     "@types/react": "18.3.31",
     "@types/react-dom": "18.3.7",
     "@vitejs/plugin-react": "4.7.0",

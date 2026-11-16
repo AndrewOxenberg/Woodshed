@@ -290,6 +290,31 @@ a { color: var(--accent); }
 .shortcuts dl > div { display: grid; grid-template-columns: 150px 1fr; gap: 8px; font-size: 13px; }
 kbd { font: 600 12px/1.6 var(--ui); padding: 1px 6px; border: 1px solid var(--line); border-radius: 5px; background: var(--paper); white-space: nowrap; }
 
+/* ---- shared library (plan §22) --------------------------------------------- */
+
+.gate { min-height: 100dvh; display: grid; place-content: center; justify-items: center; gap: 14px; padding: 24px; text-align: center; }
+.gate-btn { min-height: 44px; padding: 0 22px; }
+.gate-note { max-width: 420px; color: var(--ink-2); }
+.account-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-top: 12px; font-size: 14px; color: var(--ink-2); }
+.account-bar span:first-child { font-weight: 600; color: var(--ink); }
+.link-btn { border: 0; padding: 0; background: none; color: var(--accent); font: inherit; text-decoration: underline; cursor: pointer; }
+.report { display: inline-flex; gap: 6px; }
+.report input { min-width: 0; width: 180px; min-height: 28px; padding: 0 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--paper); }
+.admin { max-width: 960px; margin: 0 auto; padding: 24px 20px 64px; display: grid; gap: 28px; }
+.admin-head { display: flex; align-items: center; gap: 12px; }
+.admin-head h1 { font: 600 28px/1.2 var(--serif); }
+.admin section { display: grid; gap: 10px; }
+.admin h2 { font: 600 20px/1.3 var(--serif); }
+.admin-row { display: flex; gap: 8px; }
+.admin-row input { flex: 1; min-width: 0; min-height: 38px; padding: 0 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--paper); }
+.admin-list { display: grid; gap: 6px; }
+.admin-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.admin-list small, .admin-table small { color: var(--ink-3); }
+.admin-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.admin-table th, .admin-table td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.admin-table input { width: 70px; min-height: 32px; padding: 0 6px; border: 1px solid var(--line); border-radius: 7px; background: var(--paper); }
+.admin-table tr.is-blocked td { opacity: 0.55; }
+
 /* ---- recording (plan §18) -------------------------------------------------- */
 
 .video-box {
@@ -304,6 +329,13 @@ kbd { font: 600 12px/1.6 var(--ui); padding: 1px 6px; border: 1px solid var(--li
 .video-frame iframe { display: block; width: 100%; height: 100%; border: 0; }
 .video-msg { position: absolute; inset: 36px 0 0; display: grid; place-content: center; gap: 10px; padding: 12px; text-align: center; color: #eee; font-size: 13px; background: rgb(0 0 0 / 0.75); }
 .choices { display: grid; gap: 2px; }
+.own { display: grid; gap: 8px; }
+.own h3 { font-size: 14px; margin: 0; }
+.own-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.own-sync { display: grid; gap: 8px; }
+.tap-btn { min-width: 120px; }
+.own-box { width: 280px; }
+.own-status { padding: 8px 10px 10px; font-size: 13px; color: var(--ink-2); background: var(--surface); }
 
 /* ---- bar menu (plan §17.1) ------------------------------------------------ */
 
@@ -332,8 +364,10 @@ kbd { font: 600 12px/1.6 var(--ui); padding: 1px 6px; border: 1px solid var(--li
 .rearrange h3 { font-size: 14px; margin: 0; }
 .rearrange ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 .rearrange li { display: grid; grid-template-columns: 16px 1fr 30px 30px; align-items: center; gap: 6px; padding: 3px 4px 3px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); cursor: grab; }
+.rearrange li { cursor: default; }
 .rearrange li.is-dragging { opacity: 0.5; }
-.rearrange-grip { color: var(--ink-3); }
+.rearrange li.is-target { border-color: var(--accent); box-shadow: inset 0 2px 0 var(--accent); }
+.rearrange-grip { color: var(--ink-3); cursor: grab; touch-action: none; user-select: none; padding: 4px 2px; }
 .rearrange-name { font-size: 14px; }
 .step-sm:disabled { opacity: 0.35; }
 

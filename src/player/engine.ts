@@ -67,6 +67,8 @@ export interface EngineState {
   scoreVersion: number;
   /** A recording is playing along instead of the synth. Plan §18. */
   external: boolean;
+  /** Bars played, counting repeats; set once the player has the song (tap sync needs it, §20.3). */
+  passCount: number;
   busy: string | null;
 }
 
@@ -149,12 +151,18 @@ export class Engine {
   private destroyed = false;
   /** Beats carrying a detected chord name, to clear them again. */
   private detectedBeats = new Set<alphaTab.model.Beat>();
+  /** The detected names on the page, the only marks that stay green (§21.1). */
+  private detectedNames = new Set<string>();
+  private ink: string;
+  private tintWatch: MutationObserver;
   /** Notes each track plays in each bar, for autoswitch. [track][bar] */
   private barNotes: number[][] = [];
   /** Bar index -> track to show there, from the bar menu (§17.2). */
   private switches = new Map<number, number>();
   /** Start of every bar played, in seconds, for the recording playing along (§18.2). */
   private recordingPoints: number[] | null = null;
+  /** Speeds the recording can play at; null for any (your own recording, §20.2). */
+  private recordingRates: number[] | null = RECORDING_RATES;
 
   constructor(
     private readonly host: HTMLElement,
@@ -163,12 +171,21 @@ export class Engine {
     colors: ScoreColors,
   ) {
     this.prefs = prefs;
+    this.ink = colors.ink;
+    // alphaTab colours every mark above the staff on a beat together, so a tempo mark or a dynamic
+    // sharing a beat with a detected name came out green too. As drawings land on the page, put
+    // anything green that isn't a detected name back to the ink colour (§21.1).
+    this.tintWatch = new MutationObserver((records) => {
+      if (!this.detectedBeats.size) return;
+      for (const r of records) for (const n of r.addedNodes) if (n instanceof Element) this.untint(n);
+    });
+    this.tintWatch.observe(host, { childList: true, subtree: true });
     this.state = {
       status: 'loading', error: null, title: '', artist: '', tracks: [], trackIndex: 0, home: 0, also: [], barCount: 0, pickup: false,
       playing: false, soundProgress: 0, playerReady: false, speed: 1,
       loop: { on: false, startBar: 0, endBar: 0 }, countIn: false, metronome: false,
       transpose: 0, transposeMoved: 0, transposeRaised: 0, pitchShift: 0, masterVolume: 0.7,
-      leadVolume: prefs.leadVolume, backingVolume: prefs.backingVolume, layout: 0, scoreVersion: 0, external: false, busy: null,
+      leadVolume: prefs.leadVolume, backingVolume: prefs.backingVolume, layout: 0, scoreVersion: 0, external: false, passCount: 0, busy: null,
     };
 
     this.api = new alphaTab.AlphaTabApi(host, {
@@ -313,6 +330,7 @@ export class Engine {
   private onMidiLoaded() {
     const cache = this.api.tickCache;
     this.bars = cache ? cache.masterBars.map((m) => ({ start: m.start, end: m.end, index: m.masterBar.index })) : [];
+    if (this.bars.length !== this.state.passCount) this.set({ passCount: this.bars.length });
     const api = this.api;
     api.playbackSpeed = this.state.speed;
     api.masterVolume = this.state.masterVolume;
@@ -409,6 +427,7 @@ export class Engine {
       beat.style = undefined;
     }
     this.detectedBeats.clear();
+    this.detectedNames.clear();
     for (const track of score.tracks) {
       for (const staff of track.staves) {
         if (staff.chords) for (const id of [...staff.chords.keys()]) if (id.startsWith(DETECTED_ID)) staff.chords.delete(id);
@@ -433,10 +452,22 @@ export class Engine {
         staff.addChord(id, chord);
       }
       beat.chordId = id;
+      this.detectedNames.add(name);
       // Colours only the band above the staff (chord names and other beat marks), not the notes.
+      // The other marks get their ink back as they are drawn (untint).
       beat.style = new alphaTab.model.BeatStyle();
       beat.style.colors.set(alphaTab.model.BeatSubElement.Effects, green);
       this.detectedBeats.add(beat);
+    }
+  }
+
+  private untint(root: Element) {
+    const green = DETECTED_COLOR.toUpperCase();
+    const marks = root.querySelectorAll(`[fill="${green}"], [stroke="${green}"]`);
+    for (const el of marks) {
+      if (el.tagName.toLowerCase() === 'text' && this.detectedNames.has(el.textContent?.trim() ?? '')) continue;
+      if (el.getAttribute('fill') === green) el.setAttribute('fill', this.ink);
+      if (el.getAttribute('stroke') === green) el.setAttribute('stroke', this.ink);
     }
   }
 
@@ -639,12 +670,13 @@ export class Engine {
   setSpeed(speed: number) {
     let s = clamp(Math.round(speed * 100) / 100, MIN_SPEED, MAX_SPEED);
     const old = this.state.speed;
-    if (this.state.external) {
+    const rates = this.recordingRates;
+    if (this.state.external && rates) {
       // YouTube plays only its own rates (§4.2): step to the next one in the direction asked.
-      const up = RECORDING_RATES.filter((r) => r > old + 1e-9);
-      const down = RECORDING_RATES.filter((r) => r < old - 1e-9);
+      const up = rates.filter((r) => r > old + 1e-9);
+      const down = rates.filter((r) => r < old - 1e-9);
       s = s > old ? (up[0] ?? old) : s < old ? (down[down.length - 1] ?? old) : old;
-      if (Math.abs(speed - old) > 0.2) s = RECORDING_RATES.reduce((a, b) => (Math.abs(b - speed) < Math.abs(a - speed) ? b : a));
+      if (Math.abs(speed - old) > 0.2) s = rates.reduce((a, b) => (Math.abs(b - speed) < Math.abs(a - speed) ? b : a));
     }
     this.api.playbackSpeed = s;
     this.set({ speed: s });
@@ -856,10 +888,11 @@ export class Engine {
    * Play along with a recording: points are the start of every bar played, in seconds; the
    * handler drives the video. Null for both goes back to the synth.
    */
-  useRecording(points: number[] | null, handler: alphaTab.synth.IExternalMediaHandler | null) {
+  useRecording(points: number[] | null, handler: alphaTab.synth.IExternalMediaHandler | null, rates: number[] | null = RECORDING_RATES) {
     // The video's box can close after the page has (back to the library): nothing left to switch.
     if (this.destroyed) return;
     const external = !!points && !!handler;
+    this.recordingRates = rates;
     if (this.state.playing) this.pause();
     this.recordingPoints = external ? points : null;
     const settings = this.api.settings.player;
@@ -877,7 +910,24 @@ export class Engine {
       this.applySync();
     }
     // Snap the speed to a rate the video has.
-    if (external && !RECORDING_RATES.includes(this.state.speed)) this.setSpeed(this.state.speed + 0.5);
+    if (external && rates && !rates.includes(this.state.speed)) this.setSpeed(this.state.speed + 0.5);
+    // A new handler starts at its own zero: send it to where the cursor is.
+    if (external) this.seekTick(this.api.tickPosition);
+  }
+
+  /** New sync points for the recording already playing (tap sync, §20.3). */
+  updateRecordingPoints(points: number[]) {
+    if (this.destroyed || !this.state.external) return;
+    this.recordingPoints = points;
+    this.applySync();
+  }
+
+  /**
+   * Every pass through the bars in playing order: which bar, and how long it lasts at 100%
+   * speed in seconds (the tab's own tempo). The reference for tap sync (§20.3).
+   */
+  passes(): { bar: number; seconds: number }[] {
+    return this.bars.map((p) => ({ bar: p.index, seconds: ((p.end - p.start) / QUARTER) * (60 / (this.barTempo[p.index] ?? 120)) }));
   }
 
   private attach(handler: alphaTab.synth.IExternalMediaHandler | null) {
@@ -919,6 +969,7 @@ export class Engine {
   applyPrefs(prefs: Prefs, colors: ScoreColors) {
     const before = this.prefs;
     this.prefs = prefs;
+    this.ink = colors.ink;
     const display = this.api.settings.display;
     const res = display.resources;
     const color = (v: string) => alphaTab.model.Color.fromJson(v)!;
@@ -1098,6 +1149,7 @@ export class Engine {
 
   destroy() {
     this.destroyed = true;
+    this.tintWatch.disconnect();
     this.listeners.clear();
     this.positionListeners.clear();
     this.api.destroy();

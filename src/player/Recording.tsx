@@ -1,7 +1,8 @@
-// Playing along with the song's YouTube recordings. Plan §18.
+// Playing along with the song's YouTube recordings (plan §18) or your own recording (§20).
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import type { Recording } from '../api.ts';
-import { setSongPrefs, usePrefs } from '../prefs.ts';
+import { getRecordingAudio, type OwnRecording, type Recording } from '../api.ts';
+import { encodeWav } from '../lib/audio.ts';
+import { getPrefs, setSongPrefs } from '../prefs.ts';
 import type { Engine, TrackState } from './engine.ts';
 import { Panel } from './panels.tsx';
 import { loadYouTube, youTubeError, type YTPlayer } from './youtube.ts';
@@ -36,37 +37,274 @@ export function recordingLabel(v: Recording, tracks: TrackState[], all: Recordin
   }
 }
 
-export function RecordingPanel({ engine, songId, videos, current, onClose }: {
-  engine: Engine; songId: string; videos: Recording[]; current: string | null; onClose: () => void;
+/** The value of the song's `video` setting that means your own recording (§20). */
+export const OWN = 'own';
+
+/** What the panel does with your own recording; PlayerPage owns the state. */
+export interface OwnControls {
+  info: OwnRecording | null;
+  busy: string | null;
+  error: string | null;
+  tapping: boolean;
+  /** Where the timing between taps comes from. */
+  reference: 'songsterr' | 'tab';
+  add: (file: File) => void;
+  remove: () => void;
+  startTapping: () => void;
+  stopTapping: () => void;
+  tap: () => void;
+  nudge: (ms: number) => void;
+  clearTaps: () => void;
+}
+
+export function RecordingPanel({ engine, songId, videos, current, own, onClose }: {
+  engine: Engine; songId: string; videos: Recording[]; current: string | null; own: OwnControls; onClose: () => void;
 }) {
   const state = useSyncExternalStore(engine.subscribe, engine.getState);
   const chosen = current;
   const list = offered(videos);
+  const file = useRef<HTMLInputElement>(null);
   const pick = (videoId: string | null) => setSongPrefs(songId, videoId ? { video: videoId, lastVideo: videoId } : { video: null });
+  const info = own.info;
+  const taps = info?.taps.length ?? 0;
   return (
     <Panel title="Recording" onClose={onClose}>
-      <p className="hint">Play along with the recording instead of the synth. The tab follows the video, using Songsterr's timing for each bar.</p>
+      <p className="hint">Play along with a recording instead of the synth. The tab follows it bar by bar.</p>
       <fieldset className="choices" aria-label="What plays">
         <label className="check">
           <input type="radio" name="recording" checked={!chosen} onChange={() => pick(null)} />
           <span>Synth (the tab's own sound)</span>
         </label>
+        {info && (
+          <label className="check">
+            <input type="radio" name="recording" checked={chosen === OWN} onChange={() => pick(OWN)} />
+            <span>Your recording: {info.name}</span>
+          </label>
+        )}
         {list.map((v) => (
           <label className="check" key={v.videoId + (v.feature ?? '')}>
             <input type="radio" name="recording" checked={chosen === v.videoId} onChange={() => pick(v.videoId)} />
-            <span>{recordingLabel(v, state.tracks, videos)}</span>
+            <span>{recordingLabel(v, state.tracks, videos)} <span className="hint">(YouTube)</span></span>
           </label>
         ))}
       </fieldset>
-      {chosen && (
+      {chosen && chosen !== OWN && (
         <p className="note">
-          With a recording, speed moves in YouTube's steps (25% to 175%). The track sliders, count-in, metronome and
-          "shift the sound" change only the synth. Press V to switch back and forth.
+          A YouTube video plays in YouTube's speed steps (25% to 175%) and can't change pitch. The track sliders, count-in,
+          metronome and "shift the sound" change only the synth. V switches back and forth.
         </p>
       )}
+
+      <hr />
+      <div className="own">
+        <h3>Your recording</h3>
+        <input ref={file} type="file" hidden accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg,.flac"
+          onChange={(e) => { const f = e.target.files?.[0]; if (f) own.add(f); e.target.value = ''; }} />
+        {!info && <p className="hint">Add an audio file of the song (MP3, M4A, WAV, OGG or FLAC, up to 60 MB): any speed, and "shift the sound" moves its pitch too.</p>}
+        <div className="own-row">
+          <button type="button" className="btn" disabled={!!own.busy} onClick={() => file.current?.click()}>{info ? 'Replace file' : 'Add an audio file'}</button>
+          {info && <button type="button" className="btn" disabled={!!own.busy} onClick={own.remove}>Remove</button>}
+        </div>
+        {own.busy && <p className="hint" role="status">{own.busy}</p>}
+        {own.error && <p className="note note-error" role="alert">{own.error}</p>}
+        {info && chosen === OWN && (
+          <div className="own-sync">
+            <p className="hint">
+              {taps ? `Lined up from ${taps} tapped ${taps === 1 ? 'bar' : 'bars'}` : 'Not lined up yet.'}{' '}
+              {own.reference === 'songsterr'
+                ? 'One tap on bar 1 is usually enough: the rest follows Songsterr\'s timing for this song.'
+                : 'Tap every few bars: between taps the tab\'s own tempo fills in.'}
+            </p>
+            {own.tapping ? (
+              <div className="own-row">
+                <button type="button" className="btn btn-primary tap-btn" onClick={own.tap}>Tap (T)</button>
+                <button type="button" className="btn" onClick={own.stopTapping}>Done</button>
+              </div>
+            ) : (
+              <div className="own-row">
+                <button type="button" className="btn btn-primary" onClick={own.startTapping}>{taps ? 'Tap again from bar 1' : 'Sync: start tapping'}</button>
+                <button type="button" className="btn" disabled={!taps && !info.offsetMs} onClick={own.clearTaps}>Clear</button>
+              </div>
+            )}
+            {own.tapping && <p className="hint">The recording plays from the start. Press T (or Tap) on the first beat of every bar, starting with bar 1, for as long as you like.</p>}
+            <div className="own-row">
+              <span className="hint">Nudge</span>
+              <button type="button" className="step-sm" aria-label="Recording 10 ms earlier" onClick={() => own.nudge(-10)}>−</button>
+              <output className="hint">{info.offsetMs > 0 ? '+' : ''}{info.offsetMs} ms</output>
+              <button type="button" className="step-sm" aria-label="Recording 10 ms later" onClick={() => own.nudge(10)}>+</button>
+            </div>
+          </div>
+        )}
+      </div>
     </Panel>
   );
 }
+
+/**
+ * A copy of the audio, resampled so its pitch moves by `semitones` (and its tempo with it, by the
+ * same factor; the player stretches the tempo back). Plan §20.2.
+ */
+async function pitchedCopy(blob: Blob, semitones: number): Promise<{ url: string; factor: number }> {
+  if (!semitones) return { url: URL.createObjectURL(blob), factor: 1 };
+  const factor = 2 ** (semitones / 12);
+  const ctx = new AudioContext();
+  let decoded: AudioBuffer;
+  try {
+    decoded = await ctx.decodeAudioData(await blob.arrayBuffer());
+  } finally {
+    void ctx.close();
+  }
+  const frames = Math.ceil(decoded.length / factor);
+  const offline = new OfflineAudioContext(2, frames, decoded.sampleRate);
+  const source = offline.createBufferSource();
+  source.buffer = decoded;
+  source.playbackRate.value = factor;
+  source.connect(offline.destination);
+  source.start();
+  const out = await offline.startRendering();
+  const left = out.getChannelData(0);
+  const right = out.numberOfChannels > 1 ? out.getChannelData(1) : left;
+  const interleaved = new Float32Array(frames * 2);
+  for (let i = 0; i < frames; i++) {
+    interleaved[i * 2] = left[i];
+    interleaved[i * 2 + 1] = right[i];
+  }
+  const wav = encodeWav(interleaved, out.sampleRate);
+  return { url: URL.createObjectURL(new Blob([wav as BlobPart], { type: 'audio/wav' })), factor };
+}
+
+/**
+ * Your own recording, played by an <audio> element behind the same handler as the videos.
+ * Any speed (the browser keeps the pitch while stretching), and "shift the sound" moves its pitch.
+ */
+export function OwnAudioBox({ engine, songId, info, points, pitch, clock, onClose }: {
+  engine: Engine; songId: string; info: OwnRecording; points: number[]; pitch: number;
+  /** Filled with a function reading the recording's own time, in ms, for tapping. */
+  clock: React.MutableRefObject<(() => number) | null>;
+  onClose: () => void;
+}) {
+  const audio = useRef<HTMLAudioElement | null>(null);
+  const factor = useRef(1);
+  const speed = useRef(1);
+  const blob = useRef<Blob | null>(null);
+  const [status, setStatus] = useState<string | null>('Loading your recording…');
+  const [error, setError] = useState<string | null>(null);
+  const attached = useRef(false);
+  const latestPoints = useRef(points);
+  latestPoints.current = points;
+
+  // The element, the handler, and the clock. Once per recording.
+  useEffect(() => {
+    let alive = true;
+    const el = new Audio();
+    el.preload = 'auto';
+    el.preservesPitch = true;
+    audio.current = el;
+    let timer = 0;
+    const handler = {
+      get backingTrackDuration() { return (el.duration || 0) * factor.current * 1000; },
+      get playbackRate() { return speed.current; },
+      set playbackRate(v: number) { speed.current = v; el.playbackRate = v / factor.current; },
+      get masterVolume() { return el.volume; },
+      set masterVolume(v: number) { el.volume = Math.min(1, Math.max(0, v)); },
+      seekTo(ms: number) { if (Number.isFinite(ms)) el.currentTime = Math.max(0, ms / 1000 / factor.current); },
+      play() { void el.play().catch(() => engine.pause()); },
+      pause() { el.pause(); },
+    };
+    clock.current = () => el.currentTime * factor.current * 1000;
+    // Dev only, like window.__video: lets the checks in plan §20.6 read the recording's clock.
+    if (import.meta.env.DEV) (window as unknown as { __ownAudio?: HTMLAudioElement; __ownFactor?: () => number }).__ownAudio = el;
+    if (import.meta.env.DEV) (window as unknown as { __ownFactor?: () => number }).__ownFactor = () => factor.current;
+    el.addEventListener('ended', () => engine.getState().playing && engine.pause());
+    el.addEventListener('error', () => alive && setError('This file could not be played in this browser.'));
+    getRecordingAudio(songId).then(async (b) => {
+      if (!alive) return;
+      blob.current = b;
+      const { url, factor: f } = await pitchedCopy(b, pitch);
+      if (!alive) return URL.revokeObjectURL(url);
+      factor.current = f;
+      el.src = url;
+      el.addEventListener('loadedmetadata', () => {
+        if (!alive || attached.current) return;
+        attached.current = true;
+        engine.useRecording(latestPoints.current, handler, null);
+        timer = window.setInterval(() => engine.mediaTime(el.currentTime * factor.current * 1000), 50);
+        setStatus(null);
+      }, { once: true });
+    }).catch((e: Error) => alive && setError(e.message));
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+      clock.current = null;
+      el.pause();
+      if (el.src) URL.revokeObjectURL(el.src);
+      try {
+        engine.useRecording(null, null);
+      } catch {
+        // the page is going anyway
+      }
+      attached.current = false;
+    };
+    // Pitch changes are handled below without starting over.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [engine, songId, info.name, info.addedAt]);
+
+  // A new pitch: make the copy for it and carry on from the same place.
+  const firstPitch = useRef(pitch);
+  useEffect(() => {
+    if (pitch === firstPitch.current && factor.current === 2 ** (pitch / 12)) return;
+    const el = audio.current;
+    const b = blob.current;
+    if (!el || !b) return;
+    let alive = true;
+    const at = el.currentTime * factor.current;
+    const wasPlaying = !el.paused;
+    el.pause();
+    setStatus('Shifting the pitch…');
+    pitchedCopy(b, pitch).then(({ url, factor: f }) => {
+      if (!alive) return URL.revokeObjectURL(url);
+      const old = el.src;
+      factor.current = f;
+      el.src = url;
+      el.addEventListener('loadedmetadata', () => {
+        el.currentTime = at / f;
+        el.playbackRate = speed.current / f;
+        if (wasPlaying) void el.play();
+        setStatus(null);
+      }, { once: true });
+      URL.revokeObjectURL(old);
+    }).catch((e: Error) => alive && setError(e.message));
+    return () => {
+      alive = false;
+    };
+  }, [pitch]);
+
+  // New taps or nudges: new sync points, live.
+  useEffect(() => {
+    if (attached.current) engine.updateRecordingPoints(points);
+  }, [engine, points]);
+
+  return (
+    <aside className="video-box own-box" aria-label={`Your recording: ${info.name}`}>
+      <div className="video-head">
+        <span className="video-label">Your recording · {info.name}</span>
+        <button type="button" className="video-close" aria-label="Back to the synth" title="Back to the synth (V)" onClick={onClose}>×</button>
+      </div>
+      <p className="own-status" role="status">
+        {error ?? status ?? (info.taps.length ? `Lined up · ${Math.round(speed.current * 100)}%${pitch ? ` · ${pitch > 0 ? '+' : ''}${pitch} semitones` : ''}` : 'Not lined up yet: Recording → Sync')}
+      </p>
+    </aside>
+  );
+}
+
+/** Taps saved a moment after the last change, not on every press. */
+export function saveSoon(fn: () => void, ms = 600) {
+  const g = globalThis as unknown as { __ownSave?: number };
+  window.clearTimeout(g.__ownSave);
+  g.__ownSave = window.setTimeout(fn, ms);
+}
+
+export const lastChoice = (songId: string) => getPrefs().songs[songId]?.lastVideo;
 
 /**
  * The YouTube player, bottom left, and the handler that lets alphaTab drive it (§18.2).

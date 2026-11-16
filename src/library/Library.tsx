@@ -1,6 +1,7 @@
 // The library: every saved tab, plus the two ways to add one. Plan §3.15, §11, §12.1.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { deleteSong, importSongsterr, listSongs, openingTrack, uploadFile, type Instrument, type SongEntry } from '../api.ts';
+import { deleteSong, importSongsterr, isPasswordNeeded, libraryWhere, listSongs, openingTrack, reportSong, setImportPassword, uploadFile, type Instrument, type SongEntry } from '../api.ts';
+import { useAccount } from '../shared/account.ts';
 import { setSongPrefs, toggleFavorite, usePrefs } from '../prefs.ts';
 import { IconStar, IconTrash } from '../ui/icons.tsx';
 
@@ -28,6 +29,14 @@ export function Library() {
   const [link, setLink] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice>(null);
+  // The hosted copy's import password, asked for only when the server wants one (§21.3).
+  const [askPassword, setAskPassword] = useState(false);
+  // Shared library (§22.3): who is signed in, and the song being reported.
+  const account = useAccount();
+  const shared = libraryWhere === 'shared';
+  const [reporting, setReporting] = useState<string | null>(null);
+  const [reason, setReason] = useState('');
+  const [password, setPassword] = useState('');
   const [dragging, setDragging] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -88,15 +97,26 @@ export function Library() {
       if (track !== null) setSongPrefs(entry.id, { track });
       setLink('');
       await refresh();
+      account?.refresh();
       const caveat = problems.length
         ? ` ${problems.length} check${problems.length === 1 ? '' : 's'} failed; see convert-report.json.`
         : unknown ? ` ${unknown} notation detail${unknown === 1 ? ' was' : 's were'} not recognised and left out.` : '';
       setNotice({ kind: problems.length ? 'error' : 'ok', text: `Added "${entry.title}" by ${entry.artist}, ${entry.tracks} tracks.${caveat}` });
     } catch (err) {
+      if (isPasswordNeeded(err)) setAskPassword(true);
       setNotice({ kind: 'error', text: (err as Error).message });
     } finally {
       setBusy(null);
     }
+  }
+
+  async function savePassword(e: React.FormEvent) {
+    e.preventDefault();
+    if (!password) return;
+    await setImportPassword(password);
+    setPassword('');
+    setAskPassword(false);
+    setNotice({ kind: 'ok', text: 'Saved in this browser. Press Add again.' });
   }
 
   async function remove(id: string) {
@@ -114,6 +134,14 @@ export function Library() {
       <header className="library-head">
         <h1 className="wordmark">Woodshed</h1>
         <p className="tagline">Slow it down, loop it, learn it.</p>
+        {account && (
+          <p className="account-bar">
+            <span>{account.name}</span>
+            <span>{account.admin ? 'admin, no add limit' : `${account.addsLeft} of ${account.dailyLimit} adds left in the last 24 hours`}</span>
+            {account.admin && <a href="#/admin">Admin</a>}
+            <button type="button" className="link-btn" onClick={account.signOut}>Sign out</button>
+          </p>
+        )}
       </header>
 
       <section className="add" aria-label="Add a tab">
@@ -138,6 +166,15 @@ export function Library() {
             <button type="submit" className="btn btn-primary" disabled={!!busy || !link.trim()}>Add</button>
           </div>
         </form>
+        {askPassword && (
+          <form className="linkbox" onSubmit={savePassword}>
+            <label htmlFor="import-password">Import password for this site</label>
+            <div className="linkbox-row">
+              <input id="import-password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+              <button type="submit" className="btn" disabled={!password}>Save</button>
+            </div>
+          </form>
+        )}
       </section>
 
       <div className="status-line" role="status" aria-live="polite">
@@ -188,10 +225,28 @@ export function Library() {
                 <span className="song-meta">
                   {instruments && <span className="song-instruments">{instruments}</span>}
                   <span>{s.tracks} {s.tracks === 1 ? 'track' : 'tracks'} · {s.kind === 'songsterr' ? 'Songsterr' : s.format}</span>
+                  {shared && s.addedBy && <span>added by {s.addedBy}</span>}
+                  {shared && (
+                    reporting === s.id ? (
+                      <form className="report" onSubmit={(e) => {
+                        e.preventDefault();
+                        if (!reason.trim()) return;
+                        reportSong(s.id, reason.trim())
+                          .then(() => setNotice({ kind: 'ok', text: `Reported "${s.title}". The admin will look at it.` }))
+                          .catch((err: Error) => setNotice({ kind: 'error', text: err.message }));
+                        setReporting(null);
+                        setReason('');
+                      }}>
+                        <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="What is wrong with it?" aria-label={`Why report ${s.title}`} maxLength={1000} />
+                        <button type="submit" className="link-btn">Send</button>
+                      </form>
+                    ) : <button type="button" className="link-btn" onClick={() => { setReporting(s.id); setReason(''); }}>Report</button>
+                  )}
                 </span>
-                {confirmDelete === s.id ? (
+                {/* In the shared library only the admin removes songs, for everyone (§22.3). */}
+                {shared && !account?.admin ? null : confirmDelete === s.id ? (
                   <span className="confirm">
-                    <button type="button" className="btn btn-danger" onClick={() => remove(s.id)}>Delete tab</button>
+                    <button type="button" className="btn btn-danger" onClick={() => remove(s.id)}>{shared ? 'Remove for everyone' : 'Delete tab'}</button>
                     <button type="button" className="btn" onClick={() => setConfirmDelete(null)}>Keep</button>
                   </span>
                 ) : (

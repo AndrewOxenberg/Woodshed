@@ -1,8 +1,12 @@
 // The practice player: tab, transport bar, panels, keyboard shortcuts. Plan §3.1, §3.19.
-import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { getExtras, getScore, getSong, openingTrack, type Recording, type SongEntry } from '../api.ts';
+import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  deleteRecording, getExtras, getRecording, getScore, getSong, openingTrack, saveRecording, saveRecordingSync,
+  type OwnRecording, type Recording, type SongEntry,
+} from '../api.ts';
+import { referenceTimes, syncPoints } from '../lib/sync.ts';
 import { getPrefs, setSongPrefs, toggleFavorite, usePrefs } from '../prefs.ts';
-import { RecordingPanel, VideoBox, fullMixes, offered, recordingLabel } from './Recording.tsx';
+import { OWN, OwnAudioBox, RecordingPanel, VideoBox, fullMixes, offered, recordingLabel, saveSoon, type OwnControls } from './Recording.tsx';
 import { IconBack, IconPause, IconPlay, IconRestart, IconStar } from '../ui/icons.tsx';
 import { Engine, barNumber, type ScoreColors } from './engine.ts';
 import { LoopOverlay } from './LoopOverlay.tsx';
@@ -123,6 +127,22 @@ export function PlayerPage({ id, track, theme }: { id: string; track: number | n
   const [videos, setVideos] = useState<Recording[]>([]);
   // Full-mix uploads that failed to play this visit; the default moves on to the next (§19.4).
   const [failed, setFailed] = useState<string[]>([]);
+  // Your own recording of the song and its tap sync (§20).
+  const [own, setOwn] = useState<OwnRecording | null>(null);
+  const [ownBusy, setOwnBusy] = useState<string | null>(null);
+  const [ownError, setOwnError] = useState<string | null>(null);
+  const [tapping, setTapping] = useState(false);
+  const ownClock = useRef<(() => number) | null>(null);
+  const tapNext = useRef(0);
+  useEffect(() => {
+    let alive = true;
+    setOwn(null);
+    setTapping(false);
+    getRecording(id).then((r) => alive && setOwn(r));
+    return () => {
+      alive = false;
+    };
+  }, [id]);
   useEffect(() => {
     let alive = true;
     setVideos([]);
@@ -218,10 +238,12 @@ export function PlayerPage({ id, track, theme }: { id: string; track: number | n
         return done();
       }
       if (e.altKey && key === 'm') { engine.setSolo(s.trackIndex, !s.tracks[s.trackIndex]?.solo); return done(); }
-      if (plain && key === 'v' && videos.length) {
+      if (plain && key === 't' && tappingRef.current) { ownRef.current.tap(); return done(); }
+      if (plain && key === 'v' && (videos.length || ownRef.current.info)) {
         // Songsterr's V: synth or recording (§18.3).
         const song = getPrefs().songs[id] ?? {};
-        const back = song.lastVideo && videos.some((v) => v.videoId === song.lastVideo) ? song.lastVideo : offered(videos)[0].videoId;
+        const valid = (v?: string) => !!v && (v === OWN ? !!ownRef.current.info : videos.some((x) => x.videoId === v));
+        const back = valid(song.lastVideo) ? song.lastVideo! : ownRef.current.info ? OWN : offered(videos)[0].videoId;
         setSongPrefs(id, playingVideo.current ? { video: null } : { video: back, lastVideo: back });
         return done();
       }
@@ -284,10 +306,77 @@ export function PlayerPage({ id, track, theme }: { id: string; track: number | n
   // The recording plays by default: a song never set to Synth gets its first full mix that plays (§19.4).
   const savedVideo = prefs.songs[id]?.video;
   const byDefault = savedVideo === undefined;
-  const chosenVideo = byDefault ? fullMixes(videos).find((v) => !failed.includes(v.videoId))?.videoId ?? null : savedVideo;
+  // Your own recording, when there is one, comes before the YouTube full mix (§20).
+  const chosenVideo = byDefault
+    ? (own ? OWN : fullMixes(videos).find((v) => !failed.includes(v.videoId))?.videoId ?? null)
+    : savedVideo === OWN && !own ? null : savedVideo;
   const recording = videos.find((v) => v.videoId === chosenVideo) ?? null;
-  playingVideo.current = recording?.videoId ?? null;
-  const recordingName = recording && state ? recordingLabel(recording, state.tracks, videos) : 'Synth';
+  const ownPlaying = chosenVideo === OWN && !!own;
+  playingVideo.current = ownPlaying ? OWN : recording?.videoId ?? null;
+  const recordingName = ownPlaying ? 'Your recording' : recording && state ? recordingLabel(recording, state.tracks, videos) : 'Synth';
+
+  // Tap sync (§20.3): Songsterr's full-mix timing as the reference when the song has it, else the tab's tempo.
+  const songsterrPoints = fullMixes(videos)[0]?.points ?? null;
+  const ownPoints = useMemo(() => {
+    if (!engine || !own || state?.status !== 'ready' || !state.passCount) return [];
+    const passes = engine.passes();
+    return syncPoints(referenceTimes(passes.map((p) => p.seconds), songsterrPoints), own.taps, own.offsetMs);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [engine, own, songsterrPoints, state?.status, state?.passCount]);
+  // Changes go through the latest state, so two quick taps or nudges both count.
+  const changeSync = (fn: (o: OwnRecording) => Pick<OwnRecording, 'taps' | 'offsetMs'>) => {
+    setOwn((o) => {
+      if (!o) return o;
+      const next = { ...o, ...fn(o) };
+      saveSoon(() => void saveRecordingSync(id, { taps: next.taps, offsetMs: next.offsetMs }).catch((e: Error) => setOwnError(e.message)));
+      return next;
+    });
+  };
+  const ownControls: OwnControls = {
+    info: own,
+    busy: ownBusy,
+    error: ownError,
+    tapping,
+    reference: songsterrPoints ? 'songsterr' : 'tab',
+    add: (file) => {
+      setOwnError(null);
+      setOwnBusy(`Adding ${file.name}…`);
+      saveRecording(id, file)
+        .then((info) => { setOwn(info); setSongPrefs(id, { video: OWN, lastVideo: OWN }); })
+        .catch((e: Error) => setOwnError(e.message))
+        .finally(() => setOwnBusy(null));
+    },
+    remove: () => {
+      setOwnError(null);
+      setTapping(false);
+      deleteRecording(id).then(() => {
+        setOwn(null);
+        if (getPrefs().songs[id]?.video === OWN) setSongPrefs(id, { video: undefined });
+      }).catch((e: Error) => setOwnError(e.message));
+    },
+    startTapping: () => {
+      if (!engine || !own) return;
+      // From bar 1: the first full bar, after any pickup.
+      tapNext.current = state?.pickup ? 1 : 0;
+      changeSync((o) => ({ taps: [], offsetMs: o.offsetMs }));
+      setTapping(true);
+      engine.seekTick(0);
+      engine.play();
+    },
+    stopTapping: () => setTapping(false),
+    tap: () => {
+      const clock = ownClock.current;
+      if (!clock || !own) return;
+      const tap = { pass: tapNext.current++, ms: Math.round(clock()) };
+      changeSync((o) => ({ taps: [...o.taps, tap], offsetMs: o.offsetMs }));
+    },
+    nudge: (d) => changeSync((o) => ({ taps: o.taps, offsetMs: o.offsetMs + d })),
+    clearTaps: () => changeSync(() => ({ taps: [], offsetMs: 0 })),
+  };
+  const ownRef = useRef(ownControls);
+  ownRef.current = ownControls;
+  const tappingRef = useRef(tapping);
+  tappingRef.current = tapping;
 
   return (
     <div className={`player${chords ? ' is-chords' : ''}`} ref={page}>
@@ -340,13 +429,20 @@ export function PlayerPage({ id, track, theme }: { id: string; track: number | n
       {engine && panel && panel !== 'recording' && (
         <PanelHost name={panel} engine={engine} onClose={() => setPanel(null)} onPickTrack={(i) => engine.showTrack(i)} />
       )}
-      {engine && panel === 'recording' && <RecordingPanel engine={engine} songId={id} videos={videos} current={chosenVideo} onClose={() => setPanel(null)} />}
-      {engine && recording && state?.status === 'ready' && (
+      {engine && panel === 'recording' && (
+        <RecordingPanel engine={engine} songId={id} videos={videos} current={chosenVideo} own={ownControls}
+          onClose={() => { setPanel(null); setTapping(false); }} />
+      )}
+      {engine && ownPlaying && own && state?.status === 'ready' && ownPoints.length > 0 && (
+        <OwnAudioBox engine={engine} songId={id} info={own} points={ownPoints} pitch={state.pitchShift} clock={ownClock}
+          onClose={() => setSongPrefs(id, { video: null })} />
+      )}
+      {engine && recording && !ownPlaying && state?.status === 'ready' && (
         <VideoBox key={recording.videoId} engine={engine} recording={recording} label={recordingName}
           onFail={byDefault ? () => setFailed((f) => [...f, recording.videoId]) : undefined}
           onClose={() => setSongPrefs(id, { video: null })} />
       )}
-      {engine && <Transport engine={engine} panel={panel} toggle={toggle} recording={{ has: videos.length > 0, label: recordingName }} />}
+      {engine && <Transport engine={engine} panel={panel} toggle={toggle} recording={{ has: true, label: recordingName }} />}
     </div>
   );
 }

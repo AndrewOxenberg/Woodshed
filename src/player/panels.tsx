@@ -293,7 +293,18 @@ function SettingsPanel({ onClose }: { onClose: () => void }) {
 function Rearrange() {
   const prefs = usePrefs();
   const order = toolOrder(prefs.toolOrder);
-  const [dragging, setDragging] = useState<number | null>(null);
+  // Dragged by the grip with pointer events, so it works with a mouse and on touch screens
+  // (native drag and drop does neither on phones, §21.4).
+  const [drag, setDrag] = useState<{ from: number; to: number } | null>(null);
+  const list = useRef<HTMLOListElement>(null);
+  const rowAt = (y: number) => {
+    const rows = [...(list.current?.children ?? [])] as HTMLElement[];
+    let best = 0;
+    rows.forEach((row, i) => {
+      if (y >= row.getBoundingClientRect().top) best = i;
+    });
+    return best;
+  };
   const moveTo = (from: number, to: number) => {
     if (to < 0 || to >= order.length || from === to) return;
     const next = [...order];
@@ -304,14 +315,14 @@ function Rearrange() {
   return (
     <div className="rearrange">
       <h3>Rearrange buttons</h3>
-      <ol>
+      <ol ref={list}>
         {order.map((id, i) => (
-          <li key={id} draggable className={dragging === i ? 'is-dragging' : undefined}
-            onDragStart={(e) => { setDragging(i); e.dataTransfer.effectAllowed = 'move'; }}
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={(e) => { e.preventDefault(); if (dragging !== null) moveTo(dragging, i); setDragging(null); }}
-            onDragEnd={() => setDragging(null)}>
-            <span className="rearrange-grip" aria-hidden="true">⠿</span>
+          <li key={id} className={drag?.from === i ? 'is-dragging' : drag && drag.to === i ? 'is-target' : undefined}>
+            <span className="rearrange-grip" aria-hidden="true"
+              onPointerDown={(e) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); setDrag({ from: i, to: i }); }}
+              onPointerMove={(e) => { if (drag) setDrag({ ...drag, to: rowAt(e.clientY) }); }}
+              onPointerUp={() => { if (drag) moveTo(drag.from, drag.to); setDrag(null); }}
+              onPointerCancel={() => setDrag(null)}>⠿</span>
             <span className="rearrange-name">{TOOL_NAMES[id]}</span>
             <button type="button" className="step-sm" aria-label={`Move ${TOOL_NAMES[id]} earlier`} disabled={i === 0} onClick={() => moveTo(i, i - 1)}>↑</button>
             <button type="button" className="step-sm" aria-label={`Move ${TOOL_NAMES[id]} later`} disabled={i === order.length - 1} onClick={() => moveTo(i, i + 1)}>↓</button>
