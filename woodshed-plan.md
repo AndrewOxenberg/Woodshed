@@ -2113,3 +2113,29 @@ open it), and other browsers than Chromium.
 - If Songsterr still refuses: "Songsterr is turning away requests from this
   site's server right now. Try again in a few minutes."
 - Check from Vercel itself (a preview deployment), then add the song.
+
+### §24.3 Results (2026-11-20)
+
+- Importer changed as in §24.2 (`tools/songsterr/fetch.mjs`: `getWithRetry`,
+  `withTrackKinds`, song data from `/api/meta` first, the page as fallback).
+  Two new offline tests: the track flags filled in from `instrumentId` match
+  the page's on all 7 saved songs, and the retry waits 2 s for
+  `Retry-After: 2`, caps `Retry-After: 30` at 4 s, gives up after two
+  retries with the plain message, and does not retry a 404.
+  `npx tsc` clean, `npm test` 51 passing, `npm run build` succeeds.
+- Local import of Jingle Bell Rock through the API: 65 bars, 5 tracks,
+  0 problems, 0 unknown fields, 0 unmapped values; chord sheet and video
+  points saved; opens on track 2 (Lead Electric Guitar, Songsterr's most
+  played guitar track).
+- **From Vercel itself** (a preview deployment, reached with `vercel curl`
+  past deployment protection; previews have no Supabase settings, so no
+  sign-in): the import answered 200 in 4.3 s with
+  `songsterr-66322-r10019633`, default track 2, guitars [1, 2], bass [3],
+  drums [4], 0 problems, its chord sheet, 27 recordings and lyric lines.
+  Not confirmed: whether the page itself still gets 429 from Vercel (429s
+  come and go, and the API is now asked first).
+- Committed with the Controls and print work (`2ddaaa4`), pushed, deployed
+  to production; the live site answers 200 and the import still asks for
+  sign-in.
+- Jingle Bell Rock in the shared library: needs a signed-in account (I
+  cannot sign in as Andrew).
