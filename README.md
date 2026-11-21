@@ -61,7 +61,10 @@ does, why it was built that way, and what was measured in the browser.
   track it shows.
 - **Count-in and metronome.**
 - **Download.** Guitar Pro, MIDI, WAV and MP3, in the current key and mix.
-- **Print.** Black on white, with its own size setting.
+- **Print.** Black on white, with its own size setting, from the page
+  itself (no pop-up window).
+- **Controls menu.** Open when a song opens: volume, tempo, key, loop,
+  count-in, metronome, and synth or recording.
 - **Settings.** Light or dark, tab size, note spacing, page width, four
   bars per line, combine empty bars, dynamics, a sound delay for
   Bluetooth headphones, and the order of the toolbar buttons.

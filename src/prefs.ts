@@ -43,6 +43,8 @@ export interface Prefs {
   autoswitch: boolean;
   /** Toolbar buttons in the order chosen in Settings. Plan §17.3. Empty: the default order. */
   toolOrder: string[];
+  /** The Controls menu is the page's resting panel (§23.1). null: not chosen yet, which means open. */
+  controlsOpen: boolean | null;
   /** Tab size, 0.7 to 1.5. */
   scale: number;
   fourBarsPerLine: boolean;
@@ -74,6 +76,7 @@ const DEFAULTS: Prefs = {
   autoscrollSpeed: 1,
   autoswitch: false,
   toolOrder: [],
+  controlsOpen: null,
   scale: 1,
   fourBarsPerLine: false,
   pageWidth: 1100,

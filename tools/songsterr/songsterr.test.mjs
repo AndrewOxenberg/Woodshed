@@ -5,7 +5,7 @@ import { readdir } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as aT from '@coderline/alphatab';
-import { parseLink, readSaved } from './fetch.mjs';
+import { TOO_MANY, getWithRetry, parseLink, readSaved, withTrackKinds } from './fetch.mjs';
 import { defaultTrack, popularTrack, scoreInstruments, songsterrInstruments, trackForLink } from '../instruments.mjs';
 import { parseAsciiTab } from '../ascii-tab.mjs';
 import { toScore, toGuitarPro, loadGuitarPro, countNotes, rawNoteCounts } from './convert.mjs';
@@ -179,4 +179,52 @@ test('popularTrack: every saved song opens on its most played guitar track', asy
     const pick = popularTrack(meta);
     assert.ok(!songsterrInstruments(meta).drums.includes(pick), `${folder} opens on drums`);
   }
+});
+
+test('withTrackKinds: tracks from the API get the same instrument flags the page gives (plan §24.1)', async () => {
+  let songs = [];
+  try {
+    songs = await readdir(SONGS);
+  } catch {
+    return;
+  }
+  const FLAGS = ['isDrums', 'isGuitar', 'isBassGuitar', 'isPiano'];
+  for (const folder of songs) {
+    const { meta } = await readSaved(join(SONGS, folder));
+    const stripped = { ...meta, tracks: meta.tracks.map((t) => Object.fromEntries(Object.entries(t).filter(([k]) => !FLAGS.includes(k)))) };
+    const filled = withTrackKinds(stripped);
+    meta.tracks.forEach((t, i) => {
+      for (const f of FLAGS) assert.equal(filled.tracks[i][f], t[f], `${folder} track ${i} ${f}`);
+    });
+    assert.deepEqual(songsterrInstruments(filled), songsterrInstruments(meta), folder);
+  }
+  // Flags already there are kept as they are.
+  assert.equal(withTrackKinds({ tracks: [{ instrumentId: 30, isGuitar: false }] }).tracks[0].isGuitar, false);
+});
+
+test('getWithRetry: retries a 429 and honours Retry-After up to 4 s (plan §24.2)', async () => {
+  const replies = (...statuses) => {
+    let i = 0;
+    return async () => {
+      const [status, retryAfter] = statuses[Math.min(i++, statuses.length - 1)];
+      return new Response('{}', { status, headers: retryAfter ? { 'Retry-After': String(retryAfter) } : {} });
+    };
+  };
+  const waits = [];
+  const wait = async (ms) => { waits.push(ms); };
+  const ok = await getWithRetry('https://x', 'song data', { fetchImpl: replies([429, 2], [200]), wait });
+  assert.equal(ok.status, 200);
+  assert.deepEqual(waits, [2000]);
+
+  waits.length = 0;
+  await getWithRetry('https://x', 'song data', { fetchImpl: replies([503, 30], [503], [200]), wait });
+  assert.deepEqual(waits, [4000, 2000], 'Retry-After capped at 4 s, then the 2 s step');
+
+  waits.length = 0;
+  await assert.rejects(getWithRetry('https://x', 'page', { fetchImpl: replies([429]), wait }), (e) => e.message === TOO_MANY && e.status === 429);
+  assert.equal(waits.length, 2, 'two retries, then give up');
+
+  waits.length = 0;
+  await assert.rejects(getWithRetry('https://x', 'page', { fetchImpl: replies([404]), wait }), /page: HTTP 404/);
+  assert.equal(waits.length, 0, 'other errors are not retried');
 });

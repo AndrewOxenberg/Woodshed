@@ -290,6 +290,24 @@ a { color: var(--accent); }
 .shortcuts dl > div { display: grid; grid-template-columns: 150px 1fr; gap: 8px; font-size: 13px; }
 kbd { font: 600 12px/1.6 var(--ui); padding: 1px 6px; border: 1px solid var(--line); border-radius: 5px; background: var(--paper); white-space: nowrap; }
 
+/* ---- controls menu (plan §23.1) -------------------------------------------- */
+
+.quick-row { display: grid; grid-template-columns: 40px 1fr 40px; align-items: center; gap: 8px; }
+.quick-reset { min-height: 40px; }
+.quick-toggles { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* ---- printing the tab in this page (plan §23.2) ---------------------------- */
+
+#print-root { position: absolute; left: -100000px; top: 0; background: #fff; }
+@page { margin: 12mm; }
+@media print {
+  html.print-tab #root { display: none !important; }
+  html.print-tab, html.print-tab body { background: #fff; height: auto; }
+  html.print-tab #print-root { position: static; }
+  #print-root .at-surface { width: auto !important; height: auto !important; }
+  #print-root .at-surface > div { position: relative !important; left: auto !important; top: auto !important; break-inside: avoid; }
+}
+
 /* ---- shared library (plan §22) --------------------------------------------- */
 
 .gate { min-height: 100dvh; display: grid; place-content: center; justify-items: center; gap: 14px; padding: 24px; text-align: center; }

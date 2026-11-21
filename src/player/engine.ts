@@ -1137,13 +1137,63 @@ export class Engine {
   }
 
   /** Open the print view: light colors, own scale. */
-  print(scale: number) {
-    this.api.print(undefined, {
-      display: {
-        scale,
-        barsPerRow: this.prefs.fourBarsPerLine ? 4 : -1,
-        resources: this.resources({ ink: '#000000', muted: '#444444', line: '#888888' }),
-      },
+  /**
+   * Print the tab from this page. alphaTab's own print() opens a new window, which pop-up
+   * blockers stop (§23.2); here the print view is drawn into a hidden box in this page, the
+   * browser's print dialog opens with only that box on the paper, and the box is removed after.
+   */
+  print(scale: number): Promise<void> {
+    const score = this.api.score;
+    if (!score) return Promise.resolve();
+    document.getElementById('print-root')?.remove();
+    const root = document.createElement('div');
+    root.id = 'print-root';
+    // Fits A4 and US Letter inside 12 mm margins.
+    root.style.width = '186mm';
+    document.body.appendChild(root);
+
+    const J = alphaTab.model.JsonConverter;
+    const settings = J.jsObjectToSettings(J.settingsToJsObject(this.api.settings));
+    settings.core.enableLazyLoading = false; // off-screen lines must be drawn too
+    settings.core.file = null;
+    settings.core.tracks = null;
+    settings.player.playerMode = alphaTab.PlayerMode.Disabled;
+    settings.player.enableCursor = false;
+    settings.player.enableElementHighlighting = false;
+    settings.player.enableSeekToClick = false;
+    settings.player.enablePlaybackRangeSelection = false;
+    settings.player.soundFont = null;
+    settings.display.scale = scale;
+    settings.display.stretchForce = 0.8;
+    settings.display.barsPerRow = this.prefs.fourBarsPerLine ? 4 : -1;
+    const ink = this.resources({ ink: '#000000', muted: '#444444', line: '#888888' });
+    for (const [k, v] of Object.entries(ink)) {
+      (settings.display.resources as unknown as Record<string, alphaTab.model.Color>)[k] = alphaTab.model.Color.fromJson(v)!;
+    }
+
+    const api = new alphaTab.AlphaTabApi(root, settings);
+    return new Promise<void>((resolve, reject) => {
+      let finished = false;
+      const done = (error?: Error) => {
+        if (finished) return;
+        finished = true;
+        window.removeEventListener('afterprint', onAfter);
+        document.documentElement.classList.remove('print-tab');
+        api.destroy();
+        root.remove();
+        if (error) reject(error);
+        else resolve();
+      };
+      const onAfter = () => done();
+      api.error.on((e) => done(e instanceof Error ? e : new Error('print failed')));
+      api.postRenderFinished.on(() => {
+        document.documentElement.classList.add('print-tab');
+        window.addEventListener('afterprint', onAfter);
+        // A moment for the last lines to land on the page, then the browser's own dialog.
+        // A timer, not an animation frame: frames stop while the page is in the background.
+        window.setTimeout(() => window.print(), 100);
+      });
+      api.renderScore(score, this.shown());
     });
   }
 

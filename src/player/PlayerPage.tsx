@@ -5,7 +5,7 @@ import {
   type OwnRecording, type Recording, type SongEntry,
 } from '../api.ts';
 import { referenceTimes, syncPoints } from '../lib/sync.ts';
-import { getPrefs, setSongPrefs, toggleFavorite, usePrefs } from '../prefs.ts';
+import { getPrefs, setPrefs, setSongPrefs, toggleFavorite, usePrefs } from '../prefs.ts';
 import { OWN, OwnAudioBox, RecordingPanel, VideoBox, fullMixes, offered, recordingLabel, saveSoon, type OwnControls } from './Recording.tsx';
 import { IconBack, IconPause, IconPlay, IconRestart, IconStar } from '../ui/icons.tsx';
 import { Engine, barNumber, type ScoreColors } from './engine.ts';
@@ -38,8 +38,9 @@ function Tool({ label, value, hint, pressed, open, onClick }: {
   );
 }
 
-function Transport({ engine, panel, toggle, recording }: {
+function Transport({ engine, panel, toggle, recording, controls }: {
   engine: Engine; panel: PanelName | null; toggle: (p: PanelName) => void; recording: { has: boolean; label: string };
+  controls: { on: boolean; showing: boolean; toggle: () => void };
 }) {
   const state = useSyncExternalStore(engine.subscribe, engine.getState);
   const pos = useSyncExternalStore(engine.subscribePosition, engine.getPosition);
@@ -54,6 +55,7 @@ function Transport({ engine, panel, toggle, recording }: {
     : 'original';
 
   const tools: Record<ToolId, React.ReactNode> = {
+    controls: <Tool label="Controls" value={controls.on ? 'shown' : 'hidden'} pressed={controls.on} open={controls.showing} onClick={controls.toggle} />,
     speed: <Tool label="Speed" value={`${Math.round(state.speed * 100)}%`} hint="S" open={panel === 'speed'} onClick={() => toggle('speed')} />,
     loop: <Tool label="Loop" value={!loop.on ? 'off' : loop.startBar === loop.endBar ? `bar ${num(loop.startBar)}` : `bars ${num(loop.startBar)}–${num(loop.endBar)}`}
       hint="L" pressed={loop.on} onClick={() => engine.toggleLoop()} />,
@@ -239,14 +241,7 @@ export function PlayerPage({ id, track, theme }: { id: string; track: number | n
       }
       if (e.altKey && key === 'm') { engine.setSolo(s.trackIndex, !s.tracks[s.trackIndex]?.solo); return done(); }
       if (plain && key === 't' && tappingRef.current) { ownRef.current.tap(); return done(); }
-      if (plain && key === 'v' && (videos.length || ownRef.current.info)) {
-        // Songsterr's V: synth or recording (§18.3).
-        const song = getPrefs().songs[id] ?? {};
-        const valid = (v?: string) => !!v && (v === OWN ? !!ownRef.current.info : videos.some((x) => x.videoId === v));
-        const back = valid(song.lastVideo) ? song.lastVideo! : ownRef.current.info ? OWN : offered(videos)[0].videoId;
-        setSongPrefs(id, playingVideo.current ? { video: null } : { video: back, lastVideo: back });
-        return done();
-      }
+      if (plain && key === 'v' && soundRef.current) { soundRef.current(); return done(); }
       if (!plain) return;
       // A focused slider keeps its own arrow keys. Space is always play/pause; Enter still presses a focused button.
       const onControl = !!t.closest('button, a, [role=slider], input, summary');
@@ -375,6 +370,26 @@ export function PlayerPage({ id, track, theme }: { id: string; track: number | n
   };
   const ownRef = useRef(ownControls);
   ownRef.current = ownControls;
+
+  // Songsterr's V: synth or recording (§18.3). Also the Sound row of the Controls menu.
+  const hasRecording = videos.length > 0 || !!own;
+  const toggleSound = () => {
+    const song = getPrefs().songs[id] ?? {};
+    const valid = (v?: string) => !!v && (v === OWN ? !!own : videos.some((x) => x.videoId === v));
+    const back = valid(song.lastVideo) ? song.lastVideo! : own ? OWN : offered(videos)[0].videoId;
+    setSongPrefs(id, playingVideo.current ? { video: null } : { video: back, lastVideo: back });
+  };
+  const soundRef = useRef<(() => void) | null>(null);
+  soundRef.current = hasRecording ? toggleSound : null;
+
+  // The Controls menu is the resting panel (§23.1): shown whenever no other panel is open.
+  // Open by default on every screen, phones included (Andrew, 2026-11-15); its × is remembered.
+  const controlsOn = prefs.controlsOpen ?? true;
+  const shownPanel: PanelName | null = panel ?? (controlsOn ? 'controls' : null);
+  const closePanel = () => {
+    if (panel) setPanel(null);
+    else setPrefs({ controlsOpen: false });
+  };
   const tappingRef = useRef(tapping);
   tappingRef.current = tapping;
 
@@ -426,8 +441,9 @@ export function PlayerPage({ id, track, theme }: { id: string; track: number | n
         </div>
       </main>
 
-      {engine && panel && panel !== 'recording' && (
-        <PanelHost name={panel} engine={engine} onClose={() => setPanel(null)} onPickTrack={(i) => engine.showTrack(i)} />
+      {engine && shownPanel && shownPanel !== 'recording' && (
+        <PanelHost key={shownPanel} name={shownPanel} engine={engine} onClose={closePanel} onPickTrack={(i) => engine.showTrack(i)}
+          sound={hasRecording ? { label: recordingName, toggle: toggleSound } : null} />
       )}
       {engine && panel === 'recording' && (
         <RecordingPanel engine={engine} songId={id} videos={videos} current={chosenVideo} own={ownControls}
@@ -442,7 +458,18 @@ export function PlayerPage({ id, track, theme }: { id: string; track: number | n
           onFail={byDefault ? () => setFailed((f) => [...f, recording.videoId]) : undefined}
           onClose={() => setSongPrefs(id, { video: null })} />
       )}
-      {engine && <Transport engine={engine} panel={panel} toggle={toggle} recording={{ has: true, label: recordingName }} />}
+      {engine && (
+        <Transport engine={engine} panel={panel} toggle={toggle} recording={{ has: true, label: recordingName }}
+          controls={{
+            on: controlsOn,
+            showing: shownPanel === 'controls',
+            toggle: () => {
+              // Showing: put it away. Hidden behind another panel, or off: bring it to the front.
+              if (shownPanel === 'controls') setPrefs({ controlsOpen: false });
+              else { setPanel(null); setPrefs({ controlsOpen: true }); }
+            },
+          }} />
+      )}
     </div>
   );
 }

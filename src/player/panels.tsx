@@ -5,7 +5,7 @@ import { setPrefs, usePrefs, type Theme, type View } from '../prefs.ts';
 import { IconClose } from '../ui/icons.tsx';
 import { TOOL_NAMES, toolOrder } from './tools.ts';
 
-export type PanelName = 'speed' | 'transpose' | 'mixer' | 'view' | 'download' | 'print' | 'settings' | 'help' | 'recording';
+export type PanelName = 'speed' | 'transpose' | 'mixer' | 'view' | 'download' | 'print' | 'settings' | 'help' | 'recording' | 'controls';
 
 export const VIEW_NAMES: Record<View, string> = { tab: 'Tab', sheet: 'Sheet', both: 'Both', chords: 'Chords' };
 
@@ -40,6 +40,62 @@ function Stepper({ label, value, onDown, onUp, downLabel, upLabel }: {
         <button type="button" className="step" aria-label={upLabel} onClick={onUp}>+</button>
       </div>
     </div>
+  );
+}
+
+/**
+ * The menu that is open when a song opens (plan §23.1): the controls people reach for first,
+ * each driving the same state as its own panel.
+ */
+function ControlsPanel({ engine, onClose, sound }: {
+  engine: Engine; onClose: () => void; sound?: { label: string; toggle: () => void } | null;
+}) {
+  const state = useEngine(engine);
+  // Redraw when the cursor reaches a bar with another tempo, not on every position tick.
+  useSyncExternalStore(engine.subscribePosition, () => engine.getPosition().bar);
+  const pct = Math.round(state.speed * 100);
+  const bpm = Math.round(engine.baseBpm() * state.speed);
+  const n = state.transpose;
+  const { loop } = state;
+  const synthOnly = state.external ? 'Not with a recording' : undefined;
+  return (
+    <Panel title="Controls" onClose={onClose}>
+      <label className="field">
+        <span>Volume <output>{Math.round(state.masterVolume * 100)}%</output></span>
+        <input type="range" className="slider" min={0} max={1} step={0.01} value={state.masterVolume}
+          onChange={(e) => engine.setMasterVolume(Number(e.target.value))} />
+      </label>
+      <div className="field">
+        <span>Tempo <output>{pct}% · {bpm} bpm</output></span>
+        <div className="quick-row">
+          <button type="button" className="step" aria-label="Slower" onClick={() => engine.setSpeed(engine.getState().speed - 0.05)}>−</button>
+          <input type="range" className="slider" aria-label="Tempo, percent" min={MIN_SPEED * 100} max={MAX_SPEED * 100} step={1} value={pct}
+            onChange={(e) => engine.setSpeed(Number(e.target.value) / 100)} />
+          <button type="button" className="step" aria-label="Faster" onClick={() => engine.setSpeed(engine.getState().speed + 0.05)}>+</button>
+        </div>
+      </div>
+      <div className="field">
+        <span>Key <output>{n === 0 ? 'original' : `${signed(n)} ${Math.abs(n) === 1 ? 'semitone' : 'semitones'}`}</output></span>
+        <div className="quick-row">
+          <button type="button" className="step" aria-label="Down one semitone" onClick={() => engine.setTranspose(engine.getState().transpose - 1)}>−</button>
+          <button type="button" className="btn quick-reset" disabled={n === 0} onClick={() => engine.setTranspose(0)}>Original key</button>
+          <button type="button" className="step" aria-label="Up one semitone" onClick={() => engine.setTranspose(engine.getState().transpose + 1)}>+</button>
+        </div>
+      </div>
+      <div className="quick-toggles" role="group" aria-label="Switches">
+        <button type="button" className="chip" aria-pressed={loop.on} onClick={() => engine.toggleLoop()}>Loop</button>
+        <button type="button" className="chip" aria-pressed={state.countIn && !state.external} disabled={state.external} title={synthOnly}
+          onClick={() => engine.setCountIn(!state.countIn)}>Count-in</button>
+        <button type="button" className="chip" aria-pressed={state.metronome && !state.external} disabled={state.external} title={synthOnly}
+          onClick={() => engine.setMetronome(!state.metronome)}>Metronome</button>
+      </div>
+      {sound && (
+        <div className="field">
+          <span>Sound <output>{sound.label}</output></span>
+          <button type="button" className="btn" onClick={sound.toggle}>{state.external ? 'Switch to the synth' : 'Switch to the recording'}</button>
+        </div>
+      )}
+    </Panel>
   );
 }
 
@@ -193,6 +249,7 @@ function DownloadPanel({ engine, onClose }: { engine: Engine; onClose: () => voi
 function PrintPanel({ engine, onClose }: { engine: Engine; onClose: () => void }) {
   const prefs = usePrefs();
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const pct = Math.round(prefs.printScale * 100);
   const set = (v: number) => setPrefs({ printScale: Math.min(1.5, Math.max(0.5, v / 100)) });
   if (prefs.view === 'chords') {
@@ -211,15 +268,14 @@ function PrintPanel({ engine, onClose }: { engine: Engine; onClose: () => void }
   return (
     <Panel title="Print" onClose={onClose}>
       <Stepper label="Size on paper" value={`${pct}%`} downLabel="Smaller print" upLabel="Larger print" onDown={() => set(pct - 10)} onUp={() => set(pct + 10)} />
-      <button type="button" className="btn btn-primary" onClick={() => {
+      <button type="button" className="btn btn-primary" disabled={busy} onClick={() => {
         setError(null);
-        try {
-          engine.print(prefs.printScale);
-        } catch {
-          setError('The print view was blocked. Allow pop-ups for this page and try again.');
-        }
-      }}>Open print view</button>
-      <p className="hint">Prints the track on screen in the current key, in black on white.</p>
+        setBusy(true);
+        engine.print(prefs.printScale)
+          .catch(() => setError('The print view could not be drawn. Try again.'))
+          .finally(() => setBusy(false));
+      }}>{busy ? 'Getting the pages ready…' : 'Print'}</button>
+      <p className="hint">Prints the track on screen in the current key, in black on white. Your browser's print window opens here, in this page.</p>
       {error && <p className="note note-error" role="alert">{error}</p>}
     </Panel>
   );
@@ -395,10 +451,13 @@ function HelpPanel({ onClose }: { onClose: () => void }) {
   );
 }
 
-export function PanelHost({ name, engine, onClose, onPickTrack }: {
+export function PanelHost({ name, engine, onClose, onPickTrack, sound }: {
   name: PanelName; engine: Engine; onClose: () => void; onPickTrack: (index: number) => void;
+  sound?: { label: string; toggle: () => void } | null;
 }) {
   switch (name) {
+    case 'controls': return <ControlsPanel engine={engine} onClose={onClose} sound={sound} />;
+    case 'recording': return null; // drawn by the player page, which owns its state
     case 'speed': return <SpeedPanel engine={engine} onClose={onClose} />;
     case 'transpose': return <TransposePanel engine={engine} onClose={onClose} />;
     case 'mixer': return <MixerPanel engine={engine} onClose={onClose} onPick={onPickTrack} />;

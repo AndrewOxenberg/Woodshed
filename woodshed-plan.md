@@ -5,7 +5,7 @@ paid, with nothing behind a paywall. This file is the running record. Sections
 are numbered so code comments can cite them (`// §7.3`). Add a section before
 building a feature, then record what was verified.
 
-Last updated: 2026-11-15.
+Last updated: 2026-11-20.
 
 ---
 
@@ -2007,3 +2007,109 @@ small stand-ins for Supabase's `auth` schema and roles.
   and reports sign-in and the site working. Not seen by me (I can't sign in
   as him): adding a song (which needs the `songs` storage bucket) and the
   admin page against real data.
+
+---
+
+## §23 Feedback: a controls menu open by default, and printing without a pop-up (2026-11-15)
+
+Written before the code. Two things from people using the shared site.
+
+### §23.1 Controls menu
+
+- A **Controls** panel sits bottom right, above the toolbar, and is open
+  when a song opens. It holds the things people reach for first:
+  - **Volume** (overall).
+  - **Tempo**: percent and BPM, minus and plus, a slider.
+  - **Key**: transpose down and up.
+  - **Loop**, **Count-in**, **Metronome** as switches.
+  - **Sound**: recording or synth (the V key), when the song has a
+    recording.
+- It is the page's resting state: opening Speed, Tracks or any other panel
+  takes its place, and closing that panel brings Controls back.
+- Its own close button puts it away for good; a **Controls** button, first in
+  the toolbar, brings it back. The choice is remembered in the browser.
+- ~~On a phone-width window it starts closed.~~ Changed at Andrew's request
+  (2026-11-15): open by default on every screen, phones included.
+
+### §23.2 Print without a pop-up
+
+- Cause of "blocked, allow pop-ups": alphaTab's `print()` opens a new browser
+  window for the print view, and browsers block that window.
+- Fix: no new window. The print view is drawn into a hidden box in the same
+  page (a second alphaTab drawing with the print settings: black on white,
+  the chosen size, every line drawn), then the browser's own print dialog
+  opens with only that box on the paper. The box is removed afterwards.
+- Page width 186 mm, which fits A4 and US Letter inside 12 mm margins.
+
+### §23.3 Checks
+
+- A song opens with Controls showing; volume, tempo, key and the switches
+  change the same state as their own panels; opening and closing another
+  panel returns to it; closed stays closed after a reload; phone width
+  starts closed.
+- Print: no window opens; when the print dialog is asked for, the hidden box
+  holds the whole tab at print width, and the print stylesheet shows only it.
+- `npx tsc`, `npm test`, `npm run build`.
+
+### §23.4 Results (2026-11-15)
+
+Checked in the browser on Earrings (local copy, 1200 px and 375 px windows).
+`npx tsc` clean, `npm test` 48 passing, `npm run build` succeeds.
+
+- **Controls menu.** The song opens with Controls showing: Volume, Tempo
+  (percent and BPM), Key, Loop, Count-in, Metronome and Sound. Used from the
+  menu: volume to 40%, two steps slower (90%, "76 bpm" at 95%), key up, Loop
+  and Metronome on; each changed the engine's own state. Opening Speed took
+  its place and closing Speed brought Controls back. Its close button put it
+  away, it stayed away after a reload, and the Controls button (first in the
+  toolbar) brought it back. At 375 px it starts closed and the button opens
+  it, with no sideways scroll.
+  **Found and fixed:** two very fast clicks on Slower counted once (stale
+  value); the buttons now read the live speed and key.
+- **Print without a pop-up.** With the browser's print call stood in for:
+  no new window was requested; when the dialog would open, the hidden box
+  held the whole tab (17 strips, all drawn, 703 px = 186 mm wide), the print
+  stylesheet hid the app and put the box on the page with each strip kept
+  whole across page breaks; after the dialog the box was removed and the app
+  was back. **Found and fixed:** the dialog first waited on an animation
+  frame, which never comes while the page is in the background; it now uses
+  a short timer.
+
+Not checked: the real print dialog and paper (the automated browser cannot
+open it), and other browsers than Chromium.
+- 2026-11-15, later: Controls now opens by default on phones too, at
+  Andrew's request (§23.1).
+
+---
+
+## §24 "page: HTTP 429" when adding a song on the live site (2026-11-20)
+
+### §24.1 What was measured
+
+- Andrew, adding Jingle Bell Rock (song 66322) on the live site: "page: HTTP
+  429 for https://www.songsterr.com/a/wsa/bobby-helms-jingle-bell-rock-tab-s66322".
+  That is the importer's first request, the song's web page, refused with
+  "too many requests".
+- The same page from this computer, same User-Agent: 200. So Songsterr is
+  limiting the hosted site's servers (Vercel's shared addresses), not the
+  link. Vercel's free plan keeps logs for an hour, so the failed request
+  could not be read back.
+- Songsterr's JSON API `/api/meta/{songId}` (and
+  `/api/meta/{songId}/{revisionId}`) carries the same song data as the page:
+  same revision, same file id, same tracks. The page adds six fields per
+  track; only `isDrums`, `isGuitar` and `isBassGuitar` are used, and on all
+  35 saved tracks they follow from the General MIDI number (`instrumentId`
+  1024 drums, 24 to 31 guitar, 32 to 39 bass, 0 to 7 piano).
+- Browsers cannot do the import themselves: the track files on Songsterr's
+  CDN allow any site, but songsterr.com's own API sends no CORS header.
+
+### §24.2 Fix
+
+- The importer asks the JSON API first (one small request instead of a
+  server-rendered page) and fills in the three track flags from
+  `instrumentId`; the page is the fallback.
+- A 429 or 503 is retried twice, waiting what Songsterr's `Retry-After` says
+  (at most 4 s) or 1 s then 2 s, within the function's time.
+- If Songsterr still refuses: "Songsterr is turning away requests from this
+  site's server right now. Try again in a few minutes."
+- Check from Vercel itself (a preview deployment), then add the song.

@@ -33,10 +33,78 @@ export function parseLink(link) {
   };
 }
 
-async function get(url, kind) {
-  const res = await fetch(url, { headers: { 'User-Agent': CLIENT } });
-  if (!res.ok) throw new Error(`${kind}: HTTP ${res.status} for ${url}`);
-  return res;
+/** Songsterr said "too many requests" to every try (plan §24). */
+export const TOO_MANY =
+  "Songsterr is turning away requests from this site's server right now. Try again in a few minutes.";
+
+/** Longest Retry-After honoured, so a retry still fits in the function's time (§24.2). */
+const MAX_RETRY_WAIT_MS = 4000;
+
+/**
+ * GET with two retries on 429 or 503: wait what Retry-After says (capped at 4 s), else 1 s
+ * then 2 s. Songsterr limits the hosted site's servers (§24.1). fetchImpl and wait are for tests.
+ */
+export async function getWithRetry(url, kind, { fetchImpl = fetch, wait = sleep, retries = 2 } = {}) {
+  for (let attempt = 0; ; attempt++) {
+    const res = await fetchImpl(url, { headers: { 'User-Agent': CLIENT } });
+    if (res.ok) return res;
+    const busy = res.status === 429 || res.status === 503;
+    if (!busy || attempt >= retries) {
+      if (res.status === 429) throw Object.assign(new Error(TOO_MANY), { status: 429, kind });
+      throw Object.assign(new Error(`${kind}: HTTP ${res.status} for ${url}`), { status: res.status, kind });
+    }
+    const header = Number(res.headers?.get?.('retry-after'));
+    const ms = Number.isFinite(header) && header > 0 ? Math.min(header * 1000, MAX_RETRY_WAIT_MS) : 1000 * (attempt + 1);
+    await wait(ms);
+  }
+}
+
+const get = (url, kind) => getWithRetry(url, kind);
+
+/**
+ * Songsterr's page adds isDrums, isGuitar, isBassGuitar and isPiano to every track; its JSON API
+ * does not. They follow from the General MIDI number on every saved track (§24.1): 1024 drums,
+ * 24 to 31 guitar, 32 to 39 bass, 0 to 7 piano. Fills them in where missing.
+ */
+export function withTrackKinds(meta) {
+  if (!Array.isArray(meta?.tracks)) return meta;
+  const tracks = meta.tracks.map((t) => {
+    const id = t.instrumentId;
+    if (!Number.isInteger(id)) return t;
+    return {
+      ...t,
+      isDrums: t.isDrums ?? id === 1024,
+      isGuitar: t.isGuitar ?? (id >= 24 && id <= 31),
+      isBassGuitar: t.isBassGuitar ?? (id >= 32 && id <= 39),
+      isPiano: t.isPiano ?? (id >= 0 && id <= 7),
+    };
+  });
+  return { ...meta, tracks };
+}
+
+/**
+ * The song's data: Songsterr's JSON API first (one small request; the server-rendered page is
+ * what got 429 on the hosted site, §24), the page only if the API fails.
+ * Returns { cur, allowedByLicense } where allowedByLicense is known only from the page.
+ */
+async function songData(parsed, log) {
+  const api = `${ORIGIN}/api/meta/${parsed.songId}${parsed.revisionId ? `/${parsed.revisionId}` : ''}`;
+  log(`Fetching song data for song ${parsed.songId}...`);
+  try {
+    const cur = await (await get(api, 'song data')).json();
+    if (cur?.songId && cur?.revisionId && Array.isArray(cur?.tracks)) return { cur: withTrackKinds(cur), allowedByLicense: undefined };
+    log('  song data API answered without the song; trying the page');
+  } catch (e) {
+    log(`  song data API failed (${e.message}); trying the page`);
+  }
+  let html;
+  try {
+    html = await (await get(parsed.pageUrl, 'page')).text();
+  } catch (e) {
+    throw e.status === 429 ? new Error(TOO_MANY) : e;
+  }
+  const state = readState(html);
+  return { cur: state?.meta?.current, allowedByLicense: state?.meta?.allowedByLicense };
 }
 
 function readState(html) {
@@ -128,18 +196,15 @@ export async function fetchSong(link, libraryRoot, log = console.log) {
     }
   }
 
-  log(`Fetching page for song ${parsed.songId}...`);
-  const html = await (await get(parsed.pageUrl, 'page')).text();
-  const state = readState(html);
-  const cur = state?.meta?.current;
+  const { cur, allowedByLicense } = await songData(parsed, log);
   if (!cur?.songId || !cur?.revisionId || !cur?.image || !Array.isArray(cur?.tracks)) {
-    throw new Error('State block is missing songId, revisionId, image or tracks.');
+    throw new Error('Song data is missing songId, revisionId, image or tracks.');
   }
   if (cur.songId !== parsed.songId) {
-    throw new Error(`Page is song ${cur.songId}, link said ${parsed.songId}.`);
+    throw new Error(`Songsterr sent song ${cur.songId}, link said ${parsed.songId}.`);
   }
   if (parsed.revisionId && cur.revisionId !== parsed.revisionId) {
-    throw new Error(`Page served revision ${cur.revisionId}, link asked for ${parsed.revisionId}.`);
+    throw new Error(`Songsterr sent revision ${cur.revisionId}, link asked for ${parsed.revisionId}.`);
   }
 
   const dir = join(libraryRoot, 'songsterr', `${cur.songId}-r${cur.revisionId}`);
@@ -150,7 +215,8 @@ export async function fetchSong(link, libraryRoot, log = console.log) {
   }
   await mkdir(join(dir, 'tracks'), { recursive: true });
 
-  const meta = { ...cur, allowedByLicense: state.meta.allowedByLicense };
+  // allowedByLicense is only on the page; the API path leaves it out rather than guess.
+  const meta = allowedByLicense === undefined ? cur : { ...cur, allowedByLicense };
   await writeFile(join(dir, 'meta.json'), JSON.stringify(meta, null, 2));
 
   for (let i = 0; i < cur.tracks.length; i++) {
