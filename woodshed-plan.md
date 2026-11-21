@@ -2138,4 +2138,5 @@ open it), and other browsers than Chromium.
   to production; the live site answers 200 and the import still asks for
   sign-in.
 - Jingle Bell Rock in the shared library: needs a signed-in account (I
-  cannot sign in as Andrew).
+  cannot sign in as Andrew); Andrew is adding it himself from the live site
+  (2026-11-21).
