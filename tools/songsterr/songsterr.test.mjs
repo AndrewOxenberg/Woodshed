@@ -61,6 +61,20 @@ test('scoreInstruments: a four-string text tab is a bass, six strings a guitar',
   assert.deepEqual(scoreInstruments(guitar), { guitar: [0], bass: [], drums: [], other: [] });
 });
 
+test('toScore: a bar with two voices next to a bar with one (La La Land, song 701184)', () => {
+  const beat = (fret) => ({ type: 4, duration: [1, 4], notes: [{ fret, string: 0 }] });
+  const bar = (...voices) => ({ voices: voices.map((frets) => ({ beats: frets.map(beat) })) });
+  const data = {
+    meta: { title: 'Voices', songId: 1, revisionId: 1, tracks: [{}] },
+    tracks: [{ name: 'Piano', instrumentId: 0, strings: 6, tuning: [64, 59, 55, 50, 45, 40],
+      measures: [bar([1, 2, 3, 4]), bar([1, 2, 3, 4], [5, 6, 7, 8]), bar([1, 2, 3, 4]), { voices: [] }] }],
+  };
+  const { score, settings } = toScore(data);
+  assert.deepEqual(score.tracks[0].staves[0].bars.map((b) => b.voices.length), [2, 2, 2, 2]);
+  const back = loadGuitarPro(toGuitarPro(score, settings));
+  assert.deepEqual(countNotes(back), rawNoteCounts(data.tracks));
+});
+
 const saved = await readdir(SONGS).catch(() => []);
 
 for (const name of saved) {

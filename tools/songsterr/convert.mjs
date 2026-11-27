@@ -70,7 +70,7 @@ function lookup(table, value, what, report) {
 /** Bar length in whole notes, from Songsterr's own duration fractions. */
 const barLength = (measure) =>
   Math.max(0, ...(measure?.voices ?? []).map((v) =>
-    v.beats.reduce((sum, b) => sum + (b.graceNote ? 0 : b.duration[0] / b.duration[1]), 0)));
+    (v.beats ?? []).reduce((sum, b) => sum + (b.graceNote ? 0 : b.duration[0] / b.duration[1]), 0)));
 
 /** Returns the key signature per bar index; alphaTab 1.9 stores keys on each staff's Bar. */
 function buildMasterBars(score, tracks, report) {
@@ -203,6 +203,10 @@ function buildTrack(score, t, tm, index, channel, keys, report) {
   }
 
   const strings = t.strings ?? t.tuning?.length ?? 6;
+  // Songsterr lists only the voices a bar uses, so one bar can have two and the next one.
+  // alphaTab links each voice's last beat to the same voice in the next bar and crashes
+  // ("reading 'beats'") if that voice is missing, so every bar gets the track's full count.
+  const voiceCount = Math.max(1, ...t.measures.map((m) => m?.voices?.length ?? 0));
   let dynamic = M.DynamicValue.F;
   for (let i = 0; i < score.masterBars.length; i++) {
     const measure = t.measures[i];
@@ -213,18 +217,19 @@ function buildTrack(score, t, tm, index, channel, keys, report) {
       bar.keySignature = keys[i].count;
       bar.keySignatureType = keys[i].type;
     }
-    const voices = measure?.voices?.length ? measure.voices : [{ beats: [] }];
+    const voices = [...(measure?.voices ?? [])];
+    while (voices.length < voiceCount) voices.push({ beats: [] });
     for (const v of voices) {
       report.checkKeys('voice', v);
       const voice = new M.Voice();
       bar.addVoice(voice);
-      if (!v.beats.length) {
+      if (!v.beats?.length) {
         const empty = new M.Beat();
         empty.isEmpty = true;
         voice.addBeat(empty);
         continue;
       }
-      for (const b of v.beats) {
+      for (const b of v.beats ?? []) {
         report.checkKeys('beat', b);
         const beat = new M.Beat();
         voice.addBeat(beat);
@@ -271,9 +276,10 @@ function buildTrack(score, t, tm, index, channel, keys, report) {
           }
           beat.chordId = id;
         }
-        const isRest = b.rest || b.notes.every((n) => n.rest);
+        const notes = b.notes ?? [];
+        const isRest = b.rest || notes.every((n) => n.rest);
         if (!isRest) {
-          for (const n of b.notes) {
+          for (const n of notes) {
             if (!n.rest) beat.addNote(buildNote(n, strings, drums, !!b.letRing, t.tuning, report));
           }
         }
@@ -345,8 +351,8 @@ export const countNotes = (score) =>
 
 export function rawNoteCounts(tracks) {
   return tracks.map((t) => t.measures.reduce((s, m) =>
-    s + (m.voices ?? []).reduce((sv, v) => sv + v.beats.reduce((sb, b) =>
-      sb + (b.rest ? 0 : b.notes.filter((n) => !n.rest).length), 0), 0), 0));
+    s + (m?.voices ?? []).reduce((sv, v) => sv + (v.beats ?? []).reduce((sb, b) =>
+      sb + (b.rest ? 0 : (b.notes ?? []).filter((n) => !n.rest).length), 0), 0), 0));
 }
 
 export function toGuitarPro(score, settings) {
