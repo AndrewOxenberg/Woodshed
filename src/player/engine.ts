@@ -14,6 +14,31 @@ const QUARTER = 960;
 /** The speeds a YouTube video can play at (§4.2), inside Woodshed's range. */
 const RECORDING_RATES = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75];
 
+/**
+ * Soundfont bytes, downloaded once per page. alphaTab fetches the soundfont again for every
+ * player it creates (each synth/recording switch, each audio export): 8 full downloads were
+ * seen opening one song, harmless at 1.3 MB but not with the 32 MB GeneralUser GS.
+ * alphaTab copies the bytes into its worker, so one copy serves every player.
+ */
+const soundFonts = new Map<string, Promise<Uint8Array>>();
+function soundFontBytes(url: string, progress: (loaded: number, total: number) => void): Promise<Uint8Array> {
+  let bytes = soundFonts.get(url);
+  if (!bytes) {
+    bytes = new Promise<Uint8Array>((resolve, reject) => {
+      const request = new XMLHttpRequest();
+      request.open('GET', url);
+      request.responseType = 'arraybuffer';
+      request.onprogress = (e) => progress(e.loaded, e.total);
+      request.onload = () => (request.status === 200 ? resolve(new Uint8Array(request.response)) : reject(new Error(`HTTP ${request.status}`)));
+      request.onerror = () => reject(new Error('network error'));
+      request.send();
+    });
+    bytes.catch(() => soundFonts.delete(url)); // let the next player try again
+    soundFonts.set(url, bytes);
+  }
+  return bytes;
+}
+
 export interface TrackState {
   index: number;
   name: string;
@@ -209,7 +234,10 @@ export class Engine {
       },
       player: {
         playerMode: alphaTab.PlayerMode.EnabledSynthesizer,
-        soundFont: '/soundfont/sonivox.sf2',
+        // GeneralUser GS v2.0.3 (32 MB, public/sounds/, licence alongside): real guitars, basses,
+        // keys and kits per General MIDI program. alphaTab's bundled Sonivox (1.3 MB) made every
+        // track sound like the same cheap synth.
+        soundFont: '/sounds/GeneralUser-GS.sf2',
         scrollMode: alphaTab.ScrollMode.Off,
         enableCursor: true,
         enableAnimatedBeatCursor: true,
@@ -225,6 +253,13 @@ export class Engine {
     (this.api as any).customCursorHandler = delayedCursor(() => (this.state.playing ? this.prefs.latencyMs : 0));
 
     const api = this.api;
+    // Every soundfont load alphaTab starts goes through here; serve it from the one download.
+    const loadFromUrl = api.loadSoundFontFromUrl.bind(api);
+    api.loadSoundFontFromUrl = (url: string, append: boolean) => {
+      soundFontBytes(url, (loaded, total) => this.set({ soundProgress: total ? loaded / total : 0 }))
+        .then((bytes) => { if (!this.destroyed) api.loadSoundFont(bytes, append); })
+        .catch(() => { if (!this.destroyed) loadFromUrl(url, append); }); // alphaTab's own load reports the failure
+    };
     api.error.on((e) => this.set({ status: 'error', error: e?.message ?? 'Something went wrong showing this tab.' }));
     api.scoreLoaded.on((score) => this.onScoreLoaded(score));
     api.postRenderFinished.on(() => {
