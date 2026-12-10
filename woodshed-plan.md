@@ -2243,4 +2243,12 @@ Checked on the disk library in the browser:
   through). After a reload the song opens on "Full mix" with the video;
   12 samples over bars 1-5 and 8 over bars 37-40 (after a slider jump to
   96 s) were all on the bar the points give; pause holds.
-- Not committed or pushed.
+- Committed (`dc1bbec`) on top of Andrew's two commits of 2026-11-26 that
+  this checkout didn't have (the GeneralUser GS soundfont and the Songsterr
+  voice-count fix), and pushed. **Found and fixed:** the first deploy
+  above was built from this checkout without them, so for about 40 minutes
+  the live site lost the soundfont (`/sounds/GeneralUser-GS.sf2` 404; the
+  deploy before it answered 206) and the import fix. Redeployed from the
+  rebased main: the soundfont answers 206 again, the synth loads it, and
+  the video still plays in step (6 samples over bars 1-3). Lesson: `git
+  fetch` and compare with origin/main before any `vercel deploy --prod`.
