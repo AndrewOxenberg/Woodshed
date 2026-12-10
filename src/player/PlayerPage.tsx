@@ -1,11 +1,12 @@
 // The practice player: tab, transport bar, panels, keyboard shortcuts. Plan §3.1, §3.19.
 import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
-  deleteRecording, getExtras, getRecording, getScore, getSong, openingTrack, saveRecording, saveRecordingSync,
+  deleteRecording, getExtras, getRecording, getScore, getSong, libraryWhere, openingTrack, saveRecording, saveRecordingSync,
   type OwnRecording, type Recording, type SongEntry,
 } from '../api.ts';
 import { referenceTimes, syncPoints } from '../lib/sync.ts';
 import { getPrefs, setPrefs, setSongPrefs, toggleFavorite, usePrefs } from '../prefs.ts';
+import { useAccount } from '../shared/account.ts';
 import { OWN, OwnAudioBox, RecordingPanel, VideoBox, fullMixes, offered, recordingLabel, saveSoon, type OwnControls } from './Recording.tsx';
 import { IconBack, IconPause, IconPlay, IconRestart, IconStar } from '../ui/icons.tsx';
 import { Engine, barNumber, type ScoreColors } from './engine.ts';
@@ -117,6 +118,7 @@ function Transport({ engine, panel, toggle, recording, controls }: {
 
 export function PlayerPage({ id, track, theme }: { id: string; track: number | null; theme: 'light' | 'dark' }) {
   const prefs = usePrefs();
+  const account = useAccount();
   const host = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const page = useRef<HTMLDivElement>(null);
@@ -371,6 +373,9 @@ export function PlayerPage({ id, track, theme }: { id: string; track: number | n
   const ownRef = useRef(ownControls);
   ownRef.current = ownControls;
 
+  // An uploaded tab can be given a YouTube video (§25.2); in the shared library only by the admin.
+  const canAttach = !id.startsWith('songsterr-') && (libraryWhere !== 'shared' || !!account?.admin);
+
   // Songsterr's V: synth or recording (§18.3). Also the Sound row of the Controls menu.
   const hasRecording = videos.length > 0 || !!own;
   const toggleSound = () => {
@@ -447,6 +452,7 @@ export function PlayerPage({ id, track, theme }: { id: string; track: number | n
       )}
       {engine && panel === 'recording' && (
         <RecordingPanel engine={engine} songId={id} videos={videos} current={chosenVideo} own={ownControls}
+          attach={canAttach ? setVideos : null}
           onClose={() => { setPanel(null); setTapping(false); }} />
       )}
       {engine && ownPlaying && own && state?.status === 'ready' && ownPoints.length > 0 && (

@@ -3,7 +3,7 @@
 import * as alphaTab from '@coderline/alphatab';
 import { parseAsciiTab } from '../../tools/ascii-tab.mjs';
 import { defaultTrack, scoreInstruments } from '../../tools/instruments.mjs';
-import { NO_EXTRAS, type Instrument, type OwnRecording, type SongEntry, type SongExtras } from '../api.ts';
+import { NO_EXTRAS, type Instrument, type OwnRecording, type Recording, type SongEntry, type SongExtras } from '../api.ts';
 
 const DB = 'woodshed';
 const SONGS = 'songs';
@@ -57,6 +57,16 @@ async function save(entry: SongEntry, score: Uint8Array, extras: SongExtras = NO
     tx.objectStore(SCORES).put(score, entry.id);
     tx.objectStore(EXTRAS).put(extras, entry.id);
   });
+}
+
+/** An uploaded tab's YouTube video, kept with its other extras (§25.1). */
+export async function saveVideos(id: string, videos: Recording[]): Promise<SongExtras> {
+  const old = await run<SongExtras | undefined>([EXTRAS], 'readonly', (tx) => tx.objectStore(EXTRAS).get(id));
+  const extras = { ...NO_EXTRAS, ...old, videos };
+  await run([EXTRAS], 'readwrite', (tx) => {
+    tx.objectStore(EXTRAS).put(extras, id);
+  });
+  return extras;
 }
 
 export async function getExtras(id: string): Promise<SongExtras> {

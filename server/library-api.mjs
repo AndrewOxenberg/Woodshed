@@ -116,6 +116,21 @@ async function scorePath(root, id) {
   return join(dir, source.scoreFile);
 }
 
+/** An uploaded tab's extras: only the YouTube video attached to it so far (§25.1). */
+async function fileExtras(dir) {
+  try {
+    return { ...NO_EXTRAS, ...JSON.parse(await readFile(join(dir, 'extras.json'), 'utf8')) };
+  } catch {
+    return NO_EXTRAS;
+  }
+}
+
+/** The shape src/lib/video.ts validVideos() checks, kept here so the server needs no TypeScript. */
+const validVideos = (value) => Array.isArray(value) && value.every((v) =>
+  v && typeof v === 'object' && typeof v.videoId === 'string' && /^[A-Za-z0-9_-]{11}$/.test(v.videoId)
+  && v.feature === null && v.tracks === null
+  && Array.isArray(v.points) && v.points.every((p) => typeof p === 'number' && Number.isFinite(p) && p >= 0));
+
 const slug = (s) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'tab';
 
 const FORMATS = { '.gp': 'Guitar Pro', '.gp3': 'Guitar Pro 3', '.gp4': 'Guitar Pro 4', '.gp5': 'Guitar Pro 5',
@@ -274,11 +289,25 @@ export function libraryApi(root) {
           }
         }
         if (req.method === 'GET' && rest[1] === 'extras') {
-          // Songsterr's chord sheet and where the lines of the words start. Plan §16.2.
-          if (!id.startsWith('songsterr-')) return send(res, 200, NO_EXTRAS);
+          // An uploaded tab: the YouTube video attached to it, if any (§25.1).
+          if (!id.startsWith('songsterr-')) return send(res, 200, await fileExtras(dir));
           // Saved before chord sheets were imported: fetch the sheet now, once (§21.2).
           await ensureChordSheet(dir).catch(() => {});
           return send(res, 200, await songExtras(dir));
+        }
+        if (req.method === 'PUT' && rest[1] === 'videos' && rest.length === 2) {
+          // Attach (or with [] remove) an uploaded tab's YouTube video. Plan §25.1.
+          if (id.startsWith('songsterr-')) return send(res, 400, { error: 'A Songsterr song keeps the videos Songsterr has for it.' });
+          let videos;
+          try {
+            videos = JSON.parse((await readBody(req, 256 * 1024)).toString('utf8'));
+          } catch {
+            return send(res, 400, { error: 'Send the videos as JSON.' });
+          }
+          if (!validVideos(videos)) return send(res, 400, { error: 'Each video needs a YouTube id and its bar start times.' });
+          const extras = { ...(await fileExtras(dir)), videos };
+          await writeFile(join(dir, 'extras.json'), JSON.stringify(extras, null, 2));
+          return send(res, 200, extras);
         }
         if (req.method === 'GET' && rest[1] === 'score') {
           return send(res, 200, await readFile(await scorePath(root, id)), 'application/octet-stream');

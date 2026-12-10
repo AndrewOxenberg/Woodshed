@@ -1,6 +1,6 @@
 // The shared library (plan §13.3, §22): songs in Supabase, the same for every signed-in member.
 // Same functions as browserStore.ts. Your own recording stays in this browser (§22.3).
-import { NO_EXTRAS, type Instrument, type SongEntry, type SongExtras } from '../api.ts';
+import { NO_EXTRAS, type Instrument, type Recording, type SongEntry, type SongExtras } from '../api.ts';
 import { accessToken, explain, supabase } from '../shared/client.ts';
 import { readUpload } from './browserStore.ts';
 
@@ -70,8 +70,12 @@ export async function getSong(id: string): Promise<SongEntry> {
   return toEntry(data as SongRow);
 }
 
-async function download(path: string): Promise<Blob | null> {
-  const { data, error } = await supabase().storage.from(BUCKET).download(path);
+/** fresh: past every cache. extras.json can be replaced (§25.1), and files are served with max-age=3600. */
+async function download(path: string, fresh = false): Promise<Blob | null> {
+  const files = supabase().storage.from(BUCKET);
+  const { data, error } = fresh
+    ? await files.download(path, { cacheNonce: String(Date.now()) }, { cache: 'no-store' })
+    : await files.download(path);
   if (error) return null;
   return data;
 }
@@ -83,7 +87,7 @@ export async function getScore(id: string): Promise<Uint8Array> {
 }
 
 export async function getExtras(id: string): Promise<SongExtras> {
-  const blob = await download(`${id}/extras.json`);
+  const blob = await download(`${id}/extras.json`, true);
   if (!blob) return NO_EXTRAS;
   try {
     return { ...NO_EXTRAS, ...JSON.parse(await blob.text()) };
@@ -159,6 +163,21 @@ export async function importSongsterr(link: string) {
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   const entry = await store({ ...body.entry, addedAt: new Date().toISOString() }, bytes, { ...NO_EXTRAS, ...body.extras });
   return { entry, track: body.track ?? null, problems: body.problems ?? [], unknown: body.unknown ?? 0 };
+}
+
+/**
+ * An uploaded tab's YouTube video (§25.1). Admin only: the bucket lets nobody overwrite a file, so the
+ * admin removes extras.json and uploads the new one (the song plays without a video in between).
+ */
+export async function saveVideos(id: string, videos: Recording[]): Promise<SongExtras> {
+  const extras: SongExtras = { ...(await getExtras(id)), videos };
+  const files = supabase().storage.from(BUCKET);
+  const path = `${id}/extras.json`;
+  const removed = await files.remove([path]);
+  if (removed.error) throw explain(removed.error, 'Could not change the video.');
+  const { error } = await files.upload(path, new Blob([JSON.stringify(extras)], { type: 'application/json' }), { upsert: false, cacheControl: '0' });
+  if (error) throw explain(error, 'Could not save the video.');
+  return extras;
 }
 
 /** Admin only (the database refuses everyone else). */

@@ -87,6 +87,9 @@ const local = {
     fetch(`/api/library/${id}/recording/sync`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(sync) })
       .then((r) => json<OwnRecording>(r)),
   deleteRecording: (id: string) => fetch(`/api/library/${id}/recording`, { method: 'DELETE' }).then((r) => json<{ ok: true }>(r)),
+  saveVideos: (id: string, videos: Recording[]) =>
+    fetch(`/api/library/${id}/videos`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(videos) })
+      .then((r) => json<SongExtras>(r)),
   uploadFile: (file: File) =>
     fetch(`/api/library/files?name=${encodeURIComponent(file.name)}`, { method: 'POST', body: file })
       .then((r) => json<{ entry: SongEntry }>(r)),
@@ -119,6 +122,9 @@ export const saveRecording = (id: string, file: File) => {
 export const saveRecordingSync = (id: string, sync: Pick<OwnRecording, 'taps' | 'offsetMs'>) =>
   (hosted ? browser().then((b) => b.saveRecordingSync(id, sync)) : local.saveRecordingSync(id, sync));
 export const deleteRecording = (id: string) => (hosted ? browser().then((b) => b.deleteRecording(id)) : local.deleteRecording(id));
+/** An uploaded tab's YouTube video, replacing the last ([] removes it). Plan §25. */
+export const saveVideos = (id: string, videos: Recording[]): Promise<SongExtras> =>
+  (hosted ? browser().then((b) => b.saveVideos(id, videos)) : local.saveVideos(id, videos));
 export const uploadFile = (file: File) => (hosted ? browser().then((b) => b.uploadFile(file)) : local.uploadFile(file));
 export const importSongsterr = (link: string) =>
   (hosted ? browser().then((b) => b.importSongsterr(link)) : local.importSongsterr(link));

@@ -2140,3 +2140,107 @@ open it), and other browsers than Chromium.
 - Jingle Bell Rock in the shared library: needs a signed-in account (I
   cannot sign in as Andrew); Andrew is adding it himself from the live site
   (2026-11-21).
+
+## §25 A YouTube video for an uploaded tab (2026-12-10)
+
+Written before the code. Andrew asked for Rostheo's YouTube cover to play
+along with "If I Am With You", the tab transcribed from that same video and
+added to both libraries on 2026-12-10. Songsterr imports bring their videos
+(§18); an uploaded tab has none: the local API answers `NO_EXTRAS` for every
+file song, and the hosted upload stores an empty `extras.json`.
+
+### §25.1 Data
+
+- The same shape as Songsterr's (§18.1): `{ videoId, feature: null,
+  tracks: null, points }` in the song's extras `videos`, `points` = seconds
+  at which each bar starts, in playing order. The player already plays any
+  song's videos (§18.2); nothing there changes.
+- **Disk:** `library/files/<name>/extras.json`, read by
+  `GET /api/library/<id>/extras` (`NO_EXTRAS` when missing). New
+  `PUT /api/library/<id>/videos` with the list (`[]` removes). Songsterr
+  songs refuse it: their videos come from Songsterr.
+- **This browser** (hosted without the shared library): the extras store.
+- **Shared library:** `<id>/extras.json` in the `songs` bucket. The bucket
+  has no update policy, so the admin removes the file and uploads the new
+  one (both allowed to the admin, §22.2). Members don't get the control.
+
+### §25.2 Control
+
+- Recording panel, a **YouTube video** section, only for uploaded tabs and
+  only where the library can be changed that way (disk and browser: always;
+  shared: the admin). A link box (watch, youtu.be, shorts and embed links,
+  or the bare 11-character id) and an optional **bar start times** box
+  (seconds, one per bar in playing order, separated by spaces, commas or new
+  lines; they must rise). Empty times: the tab's own timeline from 0 s.
+- Save keeps one video per uploaded tab (it replaces the last) and picks it.
+  A saved video shows its id and **Remove** (back to the synth).
+- Link and times parsing in `src/lib/video.ts`, with tests.
+
+### §25.3 Sync points for "If I Am With You"
+
+Measured, not typed in by ear (scratch scripts, not in the repo):
+
+- The tab in the video turns a page at a time. Page turns found at 25 fps:
+  26 during the music. Each lands 0-80 ms before a note onset in the audio,
+  and the new page starts with the beat being played, so each turn is an
+  anchor: (bar, 16th) at the onset right after it. Bar 1 = the first note,
+  0.236 s.
+- Bar starts between anchors: interpolated by score position, then moved to
+  a strong onset within 0.12 s when there is one (32 bars, all within
+  0.1 s); 5 bars start on an anchor, 15 stay interpolated (no attack, or no
+  clear onset). Bar lengths 1.90-3.58 s, median 2.52 s; every bar falls
+  inside the time its page is on screen.
+- Corrected after counting onsets in the ritardando: bar 51 at 132.161 s
+  (bar 50's last five 16ths end at 131.92 s), bar 52 at 136.761 s (the
+  final chord; interpolation had put it at 135.88 s).
+
+### §25.4 Checks
+
+- `npm test` (link and times parsing), `npx tsc`, `npm run build`.
+- Disk library: attach the video to "If I Am With You" with the §25.3
+  times. The panel lists it as the full mix and picks it; while it plays,
+  the bar readout matches the points at several video times; clicking a bar
+  moves the video; Remove goes back to the synth and the video is gone
+  after a reload. A Songsterr song shows no such section.
+- Live site: deploy, attach the same as the admin, check it plays in step
+  after a reload.
+
+### §25.5 Results (2026-12-10)
+
+Built as in §25.1-§25.2 (`src/lib/video.ts` + 5 tests, `PUT
+/api/library/<id>/videos` and `extras.json` on disk, `saveVideos` in all
+three stores, the panel's **YouTube video** section). `npx tsc` clean,
+`npm test` 56 passing, `npm run build` succeeds.
+
+Checked on the disk library in the browser:
+
+- A Vimeo link: "That is not a YouTube link…"; typing V and other shortcut
+  letters in the boxes stays in the boxes. The times box counts "52 of 52
+  bars".
+- Save: the panel lists "Full mix (YouTube)" and picks it; `extras.json`
+  holds the id and 52 points. After a reload the video is still there.
+- Video time against the bar readout: 6 samples over bars 7-11, 24 over
+  9-14, 14 over 42-47 (after a slider jump to 109.8 s), 13 over 49-52: all
+  on the bar the points give (one reading 20 ms past a bar line still
+  showed the bar before, within the 50 ms polling). At the end of the video
+  the tab stops and goes back to bar 1.
+- Clicking bar 6 while paused moved the video to 13.40 s (bar 6 is
+  12.54-15.12 s) and left it paused. Pause keeps the position (the start of
+  the current beat).
+- Remove: back to the synth, the video box closes, `videos: []` on disk.
+  Attached again afterwards for keeps.
+- Jingle Bell Rock (Songsterr): no YouTube video section; the API refuses
+  a change.
+- **Testing trap found:** in a background browser tab animation frames
+  don't run, alphaTab never updates its current beat, and pause then jumps
+  back to where playback started (seen on Songsterr songs too). With the
+  tab in front, pause stays put. Not a bug in the app.
+
+- **Live site** (Andrew said deploy): deployed to production 2026-12-10,
+  aliased to woodshed-black.vercel.app. Signed in as the admin, the panel
+  shows the YouTube video section; saved the same link and 52 times with
+  no error (the admin's remove and re-upload of `extras.json` both went
+  through). After a reload the song opens on "Full mix" with the video;
+  12 samples over bars 1-5 and 8 over bars 37-40 (after a slider jump to
+  96 s) were all on the bar the points give; pause holds.
+- Not committed or pushed.

@@ -1,6 +1,8 @@
 // Playing along with the song's YouTube recordings (plan §18) or your own recording (§20).
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { getRecordingAudio, type OwnRecording, type Recording } from '../api.ts';
+import { getRecordingAudio, saveVideos, type OwnRecording, type Recording } from '../api.ts';
+import { referenceTimes } from '../lib/sync.ts';
+import { parseBarTimes, youtubeId } from '../lib/video.ts';
 import { encodeWav } from '../lib/audio.ts';
 import { getPrefs, setSongPrefs } from '../prefs.ts';
 import type { Engine, TrackState } from './engine.ts';
@@ -57,8 +59,80 @@ export interface OwnControls {
   clearTaps: () => void;
 }
 
-export function RecordingPanel({ engine, songId, videos, current, own, onClose }: {
-  engine: Engine; songId: string; videos: Recording[]; current: string | null; own: OwnControls; onClose: () => void;
+/**
+ * An uploaded tab's YouTube video (§25.2): a link and, if known, when each bar starts in it. Without
+ * times the tab's own timeline from 0 s is used. One video per tab; saving replaces it.
+ */
+function AttachVideo({ engine, songId, videos, onSaved }: {
+  engine: Engine; songId: string; videos: Recording[]; onSaved: (videos: Recording[]) => void;
+}) {
+  const state = useSyncExternalStore(engine.subscribe, engine.getState);
+  const [link, setLink] = useState('');
+  const [times, setTimes] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const attached = videos[0] ?? null;
+  const entered = times.split(/[\s,;]+/).filter(Boolean).length;
+  const store = (next: Recording[], pick: string | null) => {
+    setBusy(true);
+    setError(null);
+    saveVideos(songId, next)
+      .then((extras) => {
+        onSaved(extras.videos ?? []);
+        setSongPrefs(songId, pick ? { video: pick, lastVideo: pick } : { video: undefined, lastVideo: undefined });
+        if (pick) { setLink(''); setTimes(''); }
+      })
+      .catch((e: Error) => setError(e.message))
+      .finally(() => setBusy(false));
+  };
+  const save = (e: React.FormEvent) => {
+    e.preventDefault();
+    const videoId = youtubeId(link);
+    if (!videoId) return setError('That is not a YouTube link (or an 11-character video id).');
+    let points: number[];
+    try {
+      points = parseBarTimes(times);
+    } catch (err) {
+      return setError((err as Error).message);
+    }
+    if (!points.length) points = referenceTimes(engine.passes().map((p) => p.seconds), null);
+    store([{ videoId, feature: null, tracks: null, points }], videoId);
+  };
+  return (
+    <form className="own" onSubmit={save}>
+      <hr />
+      <h3>YouTube video</h3>
+      {attached ? (
+        <div className="own-row">
+          <span className="hint">Attached: youtu.be/{attached.videoId}, {attached.points.length} bar times.</span>
+          <button type="button" className="btn" disabled={busy} onClick={() => store([], null)}>Remove</button>
+        </div>
+      ) : (
+        <p className="hint">Play this tab along with a video of it. Paste its link; the times line it up bar by bar.</p>
+      )}
+      <label className="field">
+        <span>{attached ? 'Replace with another link' : 'YouTube link'}</span>
+        <input type="url" inputMode="url" placeholder="https://www.youtube.com/watch?v=…" value={link}
+          onChange={(e) => { setLink(e.target.value); setError(null); }} disabled={busy} />
+      </label>
+      <label className="field">
+        <span>Bar start times, seconds (optional)<output>{entered ? `${entered} of ${state.passCount} bars` : ''}</output></span>
+        <textarea rows={3} placeholder="0.24 2.81 5.29 …   Empty: the tab's own tempo from 0 s" value={times}
+          onChange={(e) => { setTimes(e.target.value); setError(null); }} disabled={busy} />
+      </label>
+      <div className="own-row">
+        <button type="submit" className="btn btn-primary" disabled={busy || !link.trim()}>{busy ? 'Saving…' : 'Save video'}</button>
+      </div>
+      {error && <p className="note note-error" role="alert">{error}</p>}
+    </form>
+  );
+}
+
+export function RecordingPanel({ engine, songId, videos, current, own, attach, onClose }: {
+  engine: Engine; songId: string; videos: Recording[]; current: string | null; own: OwnControls;
+  /** Set when this song's video can be changed here (an uploaded tab, and the admin on the shared library). */
+  attach: ((videos: Recording[]) => void) | null;
+  onClose: () => void;
 }) {
   const state = useSyncExternalStore(engine.subscribe, engine.getState);
   const chosen = current;
@@ -94,6 +168,7 @@ export function RecordingPanel({ engine, songId, videos, current, own, onClose }
           metronome and "shift the sound" change only the synth. V switches back and forth.
         </p>
       )}
+      {attach && <AttachVideo engine={engine} songId={songId} videos={videos} onSaved={attach} />}
 
       <hr />
       <div className="own">
