@@ -1,7 +1,7 @@
 // What the chords view needs beside score.gp, for one saved Songsterr song. Plan §16.2.
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { readChordSheet, readSaved } from './fetch.mjs';
+import { readChordSheet, readSaved } from './saved.mjs';
 import { songLyricLines } from './lyrics.mjs';
 
 /**

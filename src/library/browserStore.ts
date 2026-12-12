@@ -70,27 +70,9 @@ export async function saveVideos(id: string, videos: Recording[]): Promise<SongE
 }
 
 export async function getExtras(id: string): Promise<SongExtras> {
+  // Songs saved here before chord sheets and videos (§21.2) keep what they have: nothing is fetched (§26).
   const extras = await run<SongExtras | undefined>([EXTRAS], 'readonly', (tx) => tx.objectStore(EXTRAS).get(id));
-  if (extras?.videos) return extras;
-  // Saved in this browser before chord sheets and recordings (§21.2): fetch them once, quietly.
-  const fresh = await refreshExtras(id).catch(() => null);
-  return fresh ?? extras ?? NO_EXTRAS;
-}
-
-/** The import function's answer for the song's own revision, keeping only the extras. */
-async function refreshExtras(id: string): Promise<SongExtras | null> {
-  const entry = await run<SongEntry | undefined>([SONGS], 'readonly', (tx) => tx.objectStore(SONGS).get(id));
-  if (!entry || entry.kind !== 'songsterr' || !entry.link) return null;
-  // The same revision as the saved tab, or the server would fetch the newest one.
-  const link = entry.revisionId && !/\/r\d+\/?$/.test(entry.link) ? `${entry.link.replace(/\/$/, '')}/r${entry.revisionId}` : entry.link;
-  const res = await fetch('/api/songsterr', { method: 'POST', headers: importHeaders(), body: JSON.stringify({ link }) });
-  const body = (await res.json().catch(() => ({}))) as Partial<SongsterrReply>;
-  if (!res.ok || body.entry?.id !== id || !body.extras) return null;
-  const extras = { ...NO_EXTRAS, ...body.extras };
-  await run([EXTRAS], 'readwrite', (tx) => {
-    tx.objectStore(EXTRAS).put(extras, id);
-  });
-  return extras;
+  return extras ? { ...NO_EXTRAS, ...extras } : NO_EXTRAS;
 }
 
 export async function listSongs(): Promise<SongEntry[]> {
@@ -184,63 +166,6 @@ export async function readUpload(file: File): Promise<{ entry: SongEntry; stored
     note,
   };
   return { entry, stored };
-}
-
-// ---- the import password (§21.3) -----------------------------------------------------------
-
-const KEY = 'woodshed.importKey';
-
-/** The import function asked for its password. */
-export class PasswordNeeded extends Error {
-  /** Read by the page; class names do not survive the build's minifier. */
-  readonly needPassword = true;
-}
-
-export function setImportPassword(password: string) {
-  try {
-    localStorage.setItem(KEY, password);
-  } catch {
-    // private window: asked again next time
-  }
-}
-
-function importHeaders(): Record<string, string> {
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  try {
-    const key = localStorage.getItem(KEY);
-    if (key) headers['X-Woodshed-Key'] = key;
-  } catch {
-    // no storage: no password sent
-  }
-  return headers;
-}
-
-interface SongsterrReply {
-  entry: Omit<SongEntry, 'addedAt'>;
-  gp: string;
-  extras?: SongExtras;
-  track: number | null;
-  problems: string[];
-  unknown: number;
-  error?: string;
-}
-
-/** The server fetches and converts (browsers can't read Songsterr's pages); the song is kept here. */
-export async function importSongsterr(link: string) {
-  const res = await fetch('/api/songsterr', {
-    method: 'POST',
-    headers: importHeaders(),
-    body: JSON.stringify({ link }),
-  });
-  const body = (await res.json().catch(() => ({}))) as Partial<SongsterrReply> & { needPassword?: boolean };
-  if (res.status === 401 && body.needPassword) throw new PasswordNeeded(body.error ?? 'This site needs the import password.');
-  if (!res.ok || !body.entry || !body.gp) throw new Error(body.error ?? `Import failed (${res.status}).`);
-  const bin = atob(body.gp);
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  const entry: SongEntry = { ...body.entry, addedAt: new Date().toISOString() };
-  await save(entry, bytes, body.extras ?? NO_EXTRAS);
-  return { entry, track: body.track ?? null, problems: body.problems ?? [], unknown: body.unknown ?? 0 };
 }
 
 // ---- your own recording (plan §20.1) -------------------------------------------------------

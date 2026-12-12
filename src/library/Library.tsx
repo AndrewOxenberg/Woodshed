@@ -1,8 +1,8 @@
-// The library: every saved tab, plus the two ways to add one. Plan §3.15, §11, §12.1.
+// The library: every saved tab, and adding one from a file. Plan §3.15, §12.1, §26.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { deleteSong, importSongsterr, isPasswordNeeded, libraryWhere, listSongs, openingTrack, reportSong, setImportPassword, uploadFile, type Instrument, type SongEntry } from '../api.ts';
+import { deleteSong, libraryWhere, listSongs, openingTrack, reportSong, uploadFile, type Instrument, type SongEntry } from '../api.ts';
 import { useAccount } from '../shared/account.ts';
-import { setSongPrefs, toggleFavorite, usePrefs } from '../prefs.ts';
+import { toggleFavorite, usePrefs } from '../prefs.ts';
 import { IconStar, IconTrash } from '../ui/icons.tsx';
 
 const ACCEPT = '.gp,.gp3,.gp4,.gp5,.gpx,.xml,.musicxml,.mxl,.cap,.capx,.tex,.alphatex,.txt,.tab';
@@ -26,17 +26,13 @@ export function Library() {
   const [query, setQuery] = useState('');
   const [onlyFavorites, setOnlyFavorites] = useState(false);
   const [instrument, setInstrument] = useState<Filter>('all');
-  const [link, setLink] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice>(null);
-  // The hosted copy's import password, asked for only when the server wants one (§21.3).
-  const [askPassword, setAskPassword] = useState(false);
   // Shared library (§22.3): who is signed in, and the song being reported.
   const account = useAccount();
   const shared = libraryWhere === 'shared';
   const [reporting, setReporting] = useState<string | null>(null);
   const [reason, setReason] = useState('');
-  const [password, setPassword] = useState('');
   const [dragging, setDragging] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -86,39 +82,6 @@ export function Library() {
     }
   }
 
-  async function addLink(e: React.FormEvent) {
-    e.preventDefault();
-    if (!link.trim()) return;
-    setNotice(null);
-    setBusy('Fetching the tab from Songsterr');
-    try {
-      const { entry, track, problems, unknown } = await importSongsterr(link.trim());
-      // A link to a bass or drum tab, or to a numbered track, opens on that track.
-      if (track !== null) setSongPrefs(entry.id, { track });
-      setLink('');
-      await refresh();
-      account?.refresh();
-      const caveat = problems.length
-        ? ` ${problems.length} check${problems.length === 1 ? '' : 's'} failed; see convert-report.json.`
-        : unknown ? ` ${unknown} notation detail${unknown === 1 ? ' was' : 's were'} not recognised and left out.` : '';
-      setNotice({ kind: problems.length ? 'error' : 'ok', text: `Added "${entry.title}" by ${entry.artist}, ${entry.tracks} tracks.${caveat}` });
-    } catch (err) {
-      if (isPasswordNeeded(err)) setAskPassword(true);
-      setNotice({ kind: 'error', text: (err as Error).message });
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  async function savePassword(e: React.FormEvent) {
-    e.preventDefault();
-    if (!password) return;
-    await setImportPassword(password);
-    setPassword('');
-    setAskPassword(false);
-    setNotice({ kind: 'ok', text: 'Saved in this browser. Press Add again.' });
-  }
-
   async function remove(id: string) {
     setConfirmDelete(null);
     try {
@@ -157,24 +120,6 @@ export function Library() {
           <input ref={fileInput} type="file" accept={ACCEPT} multiple hidden
             onChange={(e) => { if (e.target.files?.length) addFiles(e.target.files); e.target.value = ''; }} />
         </div>
-        <form className="linkbox" onSubmit={addLink}>
-          <h2>Add from a Songsterr link</h2>
-          <label htmlFor="songsterr-link">Paste the address of a tab page</label>
-          <div className="linkbox-row">
-            <input id="songsterr-link" type="url" inputMode="url" placeholder="https://www.songsterr.com/a/wsa/…" value={link}
-              onChange={(e) => setLink(e.target.value)} disabled={!!busy} />
-            <button type="submit" className="btn btn-primary" disabled={!!busy || !link.trim()}>Add</button>
-          </div>
-        </form>
-        {askPassword && (
-          <form className="linkbox" onSubmit={savePassword}>
-            <label htmlFor="import-password">Import password for this site</label>
-            <div className="linkbox-row">
-              <input id="import-password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
-              <button type="submit" className="btn" disabled={!password}>Save</button>
-            </div>
-          </form>
-        )}
       </section>
 
       <div className="status-line" role="status" aria-live="polite">
@@ -197,7 +142,7 @@ export function Library() {
 
         {loadError && <p className="notice notice-error" role="alert">Could not read the library. {loadError}</p>}
         {songs && songs.length === 0 && (
-          <p className="empty">No tabs yet. Open a file or paste a link above and it will show up here.</p>
+          <p className="empty">No tabs yet. Open a file above and it will show up here.</p>
         )}
         {songs && songs.length > 0 && shown.length === 0 && (
           <p className="empty">

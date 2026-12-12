@@ -112,18 +112,15 @@ a { color: var(--accent); }
 .wordmark { font: italic 600 44px/1 var(--serif); letter-spacing: -0.01em; color: var(--ink); }
 .tagline { margin-top: 8px; color: var(--ink-2); }
 
-.add { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .add h2 { font: 600 18px/1.3 var(--serif); margin-bottom: 4px; }
-.dropzone, .linkbox { padding: 18px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); }
-.dropzone { border-style: dashed; border-width: 1.5px; }
+.dropzone { padding: 18px; border-radius: 14px; background: var(--surface); border: 1.5px dashed var(--line); }
 .dropzone.is-over { border-color: var(--accent); background: var(--accent-soft); }
-.dropzone p, .linkbox label { display: block; color: var(--ink-2); margin-bottom: 12px; }
-.linkbox-row { display: flex; gap: 8px; }
-.linkbox-row input, .list-tools input {
+.dropzone p { display: block; color: var(--ink-2); margin-bottom: 12px; }
+.list-tools input {
   flex: 1; min-width: 0; min-height: 38px; padding: 0 12px;
   border: 1px solid var(--line); border-radius: 9px; background: var(--paper);
 }
-.linkbox-row input::placeholder, .list-tools input::placeholder { color: var(--ink-3); }
+.list-tools input::placeholder { color: var(--ink-3); }
 
 .status-line { min-height: 20px; margin: 16px 0; }
 .list-tools { display: flex; gap: 8px; margin-bottom: 8px; }
@@ -461,7 +458,6 @@ button.cs-chord:hover { text-decoration: underline; }
 /* ---- small screens -------------------------------------------------------- */
 
 @media (max-width: 720px) {
-  .add { grid-template-columns: 1fr; }
   .wordmark { font-size: 36px; }
   .song-meta { display: none; }
   .transport-row { flex-wrap: wrap; gap: 8px; padding-inline: 10px; }

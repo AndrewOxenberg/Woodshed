@@ -1,7 +1,7 @@
 // The shared library (plan §13.3, §22): songs in Supabase, the same for every signed-in member.
 // Same functions as browserStore.ts. Your own recording stays in this browser (§22.3).
 import { NO_EXTRAS, type Instrument, type Recording, type SongEntry, type SongExtras } from '../api.ts';
-import { accessToken, explain, supabase } from '../shared/client.ts';
+import { explain, supabase } from '../shared/client.ts';
 import { readUpload } from './browserStore.ts';
 
 export { getRecording, getRecordingAudio, saveRecording, saveRecordingSync, deleteRecording } from './browserStore.ts';
@@ -126,43 +126,6 @@ export async function uploadFile(file: File): Promise<{ entry: SongEntry }> {
   const there = await exists(entry.id);
   if (there) return { entry: there };
   return { entry: await store(entry, stored, NO_EXTRAS) };
-}
-
-interface ImportReply {
-  entry: Omit<SongEntry, 'addedAt'>;
-  gp: string;
-  extras?: SongExtras;
-  track: number | null;
-  problems: string[];
-  unknown: number;
-  error?: string;
-}
-
-export async function importSongsterr(link: string) {
-  // A song already in the library opens without asking Songsterr or using an add.
-  const m = link.match(/-s(\d+)(?:t\d+)?(?:\/r(\d+))?\/?(?:[?#].*)?$/);
-  if (m) {
-    const query = supabase().from('songs').select('*').like('id', m[2] ? `songsterr-${m[1]}-r${m[2]}` : `songsterr-${m[1]}-r%`)
-      .order('added_at', { ascending: false }).limit(1);
-    const { data } = await query;
-    if (data?.length) return { entry: toEntry(data[0] as SongRow), track: null, problems: [], unknown: 0 };
-  }
-  const token = await accessToken();
-  if (!token) throw new Error('You are signed out. Sign in again.');
-  const res = await fetch('/api/songsterr', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ link }),
-  });
-  const body = (await res.json().catch(() => ({}))) as Partial<ImportReply>;
-  if (!res.ok || !body.entry || !body.gp) throw new Error(body.error ?? `Import failed (${res.status}).`);
-  const there = await exists(body.entry.id);
-  if (there) return { entry: there, track: body.track ?? null, problems: body.problems ?? [], unknown: body.unknown ?? 0 };
-  const bin = atob(body.gp);
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  const entry = await store({ ...body.entry, addedAt: new Date().toISOString() }, bytes, { ...NO_EXTRAS, ...body.extras });
-  return { entry, track: body.track ?? null, problems: body.problems ?? [], unknown: body.unknown ?? 0 };
 }
 
 /**

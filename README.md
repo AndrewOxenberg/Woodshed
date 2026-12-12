@@ -29,8 +29,9 @@ does, why it was built that way, and what was measured in the browser.
 ## Features
 
 - **Library.** Open a Guitar Pro, MusicXML, alphaTex or plain-text
-  ASCII tab, or paste a Songsterr link. Search, favorites, and a
-  guitar / bass / drums filter. A bass or drum link opens on that track.
+  ASCII tab. Search, favorites, and a guitar / bass / drums filter.
+  Adding from a Songsterr link was removed on 2026-12-11 (plan §26);
+  songs added that way before still open, with what was saved with them.
 - **Views.** Tab, standard notation, or both stacked. Drums always draw as
   drum notation. Show extra tracks under the one you are playing.
 - **Chords view.** The words with chord names over them, or a bar-by-bar
@@ -87,13 +88,9 @@ server (`server/library-api.mjs`).
 
 ## The hosted copy
 
-The site on Vercel is the same app built as static files, plus one
-serverless function:
-
-- Each browser keeps its own library in IndexedDB. Nothing is shared
-  between visitors yet (that is phase 5).
-- Songsterr links go through `api/songsterr.js`, which runs the importer in
-  a scratch folder and sends back a Guitar Pro file. It stores nothing.
+The site on Vercel is the same app built as static files, with no server
+functions. Each browser keeps its own library in IndexedDB, or, with the
+shared library switched on, everyone signed in shares one (see below).
 
 Deploy with:
 
@@ -103,23 +100,18 @@ npx vercel deploy --prod
 
 `npm run build && npm run preview` serves the same build locally.
 
-## Importing from Songsterr
+## Songs from Songsterr
 
-The link box in the library does this, or from a terminal:
+Woodshed used to add songs from a Songsterr link (plan §11). That was
+removed on 2026-12-11 (plan §26): Songsterr kept refusing the live site's
+server, and it now answers automated requests with an access policy that
+says its tabs are licensed and must not be scraped or mirrored. Nothing in
+Woodshed contacts Songsterr any more.
 
-```bash
-npm run import-songsterr -- "https://www.songsterr.com/a/wsa/malcolm-todd-earrings-tab-s1576708t1/r8752738"
-```
-
-It saves to `library/songsterr/<songId>-r<revisionId>/`: `score.gp` with
-every track, Songsterr's raw data, `convert-report.json`, and Songsterr's
-chord sheet as `chords.chordpro` when the song has one. Notation the
-converter does not recognise is listed in that report and fails `npm test`
-until it is mapped in `tools/songsterr/convert.mjs`. Nothing is guessed.
-
-Songsterr's tabs are licensed from music publishers. The owner of this
-project has permission from Songsterr for these imports (plan §11.2).
-`library/` is git-ignored, so imported tabs are never in this repository.
+Songs added before then stay in `library/songsterr/<songId>-r<revisionId>/`
+(`score.gp`, the raw data, `convert-report.json`, and the chord sheet when
+the song has one) and still open, with their chord sheets and videos.
+`library/` is git-ignored, so those tabs are never in this repository.
 
 ## Checks
 
@@ -129,7 +121,7 @@ npx tsc
 npm run build
 ```
 
-Tests run offline: Songsterr link parsing, track picking, instrument
+Tests run offline: saved Songsterr link parsing, track picking, instrument
 classification, chord spelling, transpose, the WAV writer, MIDI note counts,
 and a note-by-note round trip on every song saved in `library/songsterr/`.
 The tests that need saved songs skip when that folder is empty, as it is in
@@ -147,9 +139,8 @@ The browser checks and their measurements are in the plan, §12.3, §13.5 and
 | `src/library/` | Library page, and the in-browser store for the hosted copy |
 | `src/lib/` | Transpose, chord names, chord detection, fingerings, chord sheets, audio helpers, tests |
 | `src/player/ChordsView.tsx` | The chords view |
-| `server/` | Local library API and the Songsterr request handler |
-| `api/songsterr.js` | The Vercel function (re-exports the handler) |
-| `tools/songsterr/` | Songsterr link importer and converter |
+| `server/` | Local library API |
+| `tools/songsterr/` | Reads songs saved from Songsterr before §26; the converter and its checks |
 | `tools/ascii-tab.mjs` | Plain-text tab parser |
 | `tools/instruments.mjs` | Guitar / bass / drums classification |
 

@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as alphaTab from '@coderline/alphatab';
-import { readSaved } from '../../tools/songsterr/fetch.mjs';
+import { readSaved } from '../../tools/songsterr/saved.mjs';
 import { songLyricLines } from '../../tools/songsterr/lyrics.mjs';
 import { chordTrack, sheetFromScore, trackNotes } from './tabSheet.ts';
 import { intervalsOf, parseChord, prettyChord, simpleQuality, simplifyChord } from './chords.ts';

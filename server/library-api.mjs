@@ -4,11 +4,9 @@ import { readdir, readFile, writeFile, mkdir, rm, stat } from 'node:fs/promises'
 import { join, extname, basename } from 'node:path';
 import { createHash } from 'node:crypto';
 import * as alphaTab from '@coderline/alphatab';
-import { importFromLink } from '../tools/songsterr/import.mjs';
 import { parseAsciiTab } from '../tools/ascii-tab.mjs';
 import { defaultTrack, popularTrack, scoreInstruments, songsterrInstruments, trackForLink } from '../tools/instruments.mjs';
-import { ensureChordSheet, parseLink } from '../tools/songsterr/fetch.mjs';
-import handleSongsterr from './songsterr-handler.mjs';
+import { parseLink } from '../tools/songsterr/saved.mjs';
 import { NO_EXTRAS, songExtras } from '../tools/songsterr/extras.mjs';
 
 const MAX_UPLOAD = 25 * 1024 * 1024;
@@ -233,15 +231,6 @@ export function libraryApi(root) {
     try {
       if (req.method === 'GET' && rest.length === 0) return send(res, 200, await list(root));
 
-      if (req.method === 'POST' && rest[0] === 'songsterr' && rest.length === 1) {
-        const { link } = JSON.parse((await readBody(req, 4096)).toString('utf8') || '{}');
-        if (typeof link !== 'string' || !link.trim()) return send(res, 400, { error: 'Paste a Songsterr link.' });
-        const { dir, result, linkTrack } = await importFromLink(link.trim(), root);
-        const entry = await describeSongsterr(root, basename(dir));
-        return send(res, 200, { entry, track: linkTrack, problems: result.problems,
-          unknown: Object.keys(result.unknownFields).length + Object.keys(result.unmappedValues).length });
-      }
-
       if (req.method === 'POST' && rest[0] === 'files' && rest.length === 1) {
         const name = basename(url.searchParams.get('name') ?? 'tab');
         const bytes = new Uint8Array(await readBody(req, MAX_UPLOAD));
@@ -291,8 +280,7 @@ export function libraryApi(root) {
         if (req.method === 'GET' && rest[1] === 'extras') {
           // An uploaded tab: the YouTube video attached to it, if any (§25.1).
           if (!id.startsWith('songsterr-')) return send(res, 200, await fileExtras(dir));
-          // Saved before chord sheets were imported: fetch the sheet now, once (§21.2).
-          await ensureChordSheet(dir).catch(() => {});
+          // A saved Songsterr song: what was saved with it. Nothing is fetched (§26).
           return send(res, 200, await songExtras(dir));
         }
         if (req.method === 'PUT' && rest[1] === 'videos' && rest.length === 2) {
@@ -334,8 +322,6 @@ export function libraryApi(root) {
       server.middlewares.use(handler);
     },
     configurePreviewServer(server) {
-      // vite preview runs the hosted build, which calls the same function Vercel serves (§14.1).
-      server.middlewares.use('/api/songsterr', (req, res) => handleSongsterr(req, res));
       server.middlewares.use(handler);
     },
   };

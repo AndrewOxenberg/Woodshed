@@ -11,12 +11,6 @@ export function supabase(): SupabaseClient {
   return client;
 }
 
-/** The signed-in user's access token, for the import function (§22.3). */
-export async function accessToken(): Promise<string | null> {
-  const { data } = await supabase().auth.getSession();
-  return data.session?.access_token ?? null;
-}
-
 /** Turn the database's refusals into sentences. */
 export function explain(error: { message?: string; code?: string } | null, fallback: string): Error {
   const msg = error?.message ?? '';

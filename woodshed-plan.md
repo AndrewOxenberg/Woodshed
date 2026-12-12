@@ -5,7 +5,7 @@ paid, with nothing behind a paywall. This file is the running record. Sections
 are numbered so code comments can cite them (`// §7.3`). Add a section before
 building a feature, then record what was verified.
 
-Last updated: 2026-11-20.
+Last updated: 2026-12-11.
 
 ---
 
@@ -2252,3 +2252,97 @@ Checked on the disk library in the browser:
   rebased main: the soundfont answers 206 again, the synth loads it, and
   the video still plays in step (6 samples over bars 1-3). Lesson: `git
   fetch` and compare with origin/main before any `vercel deploy --prod`.
+
+---
+
+## §26 Adding from Songsterr removed (2026-12-11)
+
+Written before the code. Andrew asked to remove the option to add songs
+from Songsterr. Why: since §24 the live site's adds kept failing with "too
+many requests". On 2026-12-11 "The Lamp Is Low" (s1361966) failed again
+(502 after 6 s, Songsterr's API and page both refused the server). Test
+requests from this PC got a 403 `ERR_ACCESS_POLICY` reply. It says
+Songsterr's tabs are licensed, that bulk downloading, scraping and
+mirroring are not permitted, and that tools should not work around a
+refusal.
+
+### §26.1 What goes
+
+- **Library page:** the "Add from a Songsterr link" box, the import
+  password box (§21.3), and "paste a link" in the empty-library text.
+- **Hosted:**
+  - `api/songsterr.js` and `server/songsterr-handler.mjs`;
+  - the function's entry in `vercel.json`;
+  - the `/api/songsterr` middleware under `vite preview`;
+  - in the browser store: the import, the import password, and the quiet
+    extras refresh for songs saved before chord sheets (§21.2), which
+    asked the import function;
+  - in the shared store: the import.
+- **Disk:**
+  - `POST /api/library/songsterr`;
+  - the chord-sheet top-up when a saved song opens (§21.2), the last
+    request the app made to Songsterr.
+- **Tools:**
+  - `npm run import-songsterr` (`tools/songsterr-import.mjs`);
+  - `tools/songsterr/import.mjs`;
+  - the network half of `fetch.mjs` (fetchSong, getWithRetry, songData,
+    withTrackKinds, the chord-sheet fetch).
+
+  What reads saved songs (parseLink, readSaved, readChordSheet) moves to
+  `tools/songsterr/saved.mjs`. Tests of removed code go with it.
+
+### §26.2 What stays
+
+- Songs already added keep working: on disk (`library/songsterr/`), in a
+  browser's IndexedDB, and in the shared library. Their Songsterr videos,
+  chord sheets and lyric lines were saved with them and still show.
+- `convert.mjs` and its offline round-trip tests on the saved songs.
+- The `songsterr` kind, ids and "Songsterr" label in the list, and the
+  database's id rule, so those songs stay valid.
+- Adding a file: unchanged, same daily allowance.
+
+After this nothing in Woodshed sends a request to songsterr.com or its
+track CDN.
+
+### §26.3 Checks
+
+- `npm test`, `npx tsc`, `npm run build`.
+- No request URL for songsterr.com or its CDN left in `src/`, `server/`,
+  `api/` or `tools/`.
+- Disk library in the browser:
+  - no link box;
+  - a saved Songsterr song opens, plays, and keeps its chord sheet and
+    video;
+  - an uploaded file still opens;
+  - `POST /api/library/songsterr` answers 404.
+- Live site (after a deploy Andrew OKs): no link box, `/api/songsterr`
+  answers 404, a Songsterr song from the shared library still opens.
+
+### §26.4 Results (2026-12-11)
+
+Removed as in §26.1:
+- the library page's link and password boxes (the add section is now one
+  column), `importSongsterr` in all three stores, the browser store's import
+  password and extras refresh, and `accessToken`;
+- `api/songsterr.js`, `server/songsterr-handler.mjs` (and its memberCheck
+  test), the `vercel.json` function entry, the preview middleware;
+- `POST /api/library/songsterr` and the chord-sheet top-up on disk;
+- `tools/songsterr-import.mjs`, the npm script, `tools/songsterr/import.mjs`
+  and `fetch.mjs`. Its readers moved to `tools/songsterr/saved.mjs`;
+- the withTrackKinds and getWithRetry tests.
+
+Checks:
+- `npx tsc` clean, `npm test` 54 passing, `npm run build` succeeds, and the
+  built bundle has no `/api/songsterr` or link box.
+- No songsterr.com, CDN or chord-sheet host URL left in `src/`, `server/`
+  or `tools/`. `api/` is gone.
+- Disk library in the browser:
+  - the add section shows only "Open a file", at phone width and at
+    1280 px;
+  - `POST /api/library/songsterr` answers 404 "Unknown library request.";
+  - all 7 saved Songsterr songs still answer their extras (chord sheets
+    for Jingle Bell Rock and Come As You Are, 3-70 videos each);
+  - Come As You Are draws, opens on "Full mix", and its Chords view shows
+    the Songsterr sheet;
+  - Time Flows Ever Onward (an uploaded file) draws with its video.
+- Live site: not deployed yet.

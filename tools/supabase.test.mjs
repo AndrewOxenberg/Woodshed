@@ -128,20 +128,3 @@ test('shared library: song files follow the same rules', async () => {
   assert.equal((await as('friend', `select name from storage.objects`)).rows.length, 1);
   assert.equal((await as('stranger', `select name from storage.objects`)).rows.length, 0);
 });
-
-test('import function: only signed-in members with adds left, when the shared library is on', async () => {
-  const { memberCheck } = await import('../server/songsterr-handler.mjs');
-  const env = { SUPABASE_URL: 'https://x.supabase.co', SUPABASE_ANON_KEY: 'anon' };
-  const reply = (status, body) => async () => new Response(JSON.stringify(body), { status });
-  const req = (auth) => ({ headers: auth ? { authorization: auth } : {} });
-  assert.equal(await memberCheck(req(), {}, reply(200, true)), null, 'off without settings');
-  assert.equal((await memberCheck(req(), env, reply(200, true)))[0], 401, 'no sign-in');
-  assert.equal((await memberCheck(req('Bearer old'), env, reply(401, { message: 'JWT expired' })))[0], 401, 'stale sign-in');
-  assert.equal((await memberCheck(req('Bearer ok'), env, reply(200, false)))[0], 403, 'no adds left');
-  assert.equal(await memberCheck(req('Bearer ok'), env, reply(200, true)), null, 'allowed');
-  assert.equal((await memberCheck(req('Bearer ok'), env, async () => { throw new Error('down'); }))[0], 503, 'unreachable');
-  let asked;
-  await memberCheck(req('Bearer tok'), env, async (url, init) => { asked = { url, init }; return new Response('true'); });
-  assert.equal(asked.url, 'https://x.supabase.co/rest/v1/rpc/can_add');
-  assert.equal(asked.init.headers.Authorization, 'Bearer tok');
-});

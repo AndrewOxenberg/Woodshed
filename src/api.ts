@@ -93,9 +93,6 @@ const local = {
   uploadFile: (file: File) =>
     fetch(`/api/library/files?name=${encodeURIComponent(file.name)}`, { method: 'POST', body: file })
       .then((r) => json<{ entry: SongEntry }>(r)),
-  importSongsterr: (link: string) =>
-    fetch('/api/library/songsterr', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ link }) })
-      .then((r) => json<{ entry: SongEntry; track: number | null; problems: string[]; unknown: number }>(r)),
   deleteSong: (id: string) => fetch(`/api/library/${id}`, { method: 'DELETE' }).then((r) => json<{ ok: true }>(r)),
 };
 
@@ -126,8 +123,6 @@ export const deleteRecording = (id: string) => (hosted ? browser().then((b) => b
 export const saveVideos = (id: string, videos: Recording[]): Promise<SongExtras> =>
   (hosted ? browser().then((b) => b.saveVideos(id, videos)) : local.saveVideos(id, videos));
 export const uploadFile = (file: File) => (hosted ? browser().then((b) => b.uploadFile(file)) : local.uploadFile(file));
-export const importSongsterr = (link: string) =>
-  (hosted ? browser().then((b) => b.importSongsterr(link)) : local.importSongsterr(link));
 export const deleteSong = (id: string) => (hosted ? browser().then((b) => b.deleteSong(id)) : local.deleteSong(id));
 
 /**
@@ -140,9 +135,6 @@ export function openingTrack(song: SongEntry, remembered: number | undefined, wa
   return remembered;
 }
 
-/** The hosted copy's import function asked for its password (§21.3). */
-export const isPasswordNeeded = (e: unknown) => !!(e as { needPassword?: boolean } | null)?.needPassword;
-export const setImportPassword = (password: string) => import('./library/browserStore.ts').then((b) => b.setImportPassword(password));
 
 /** Shared library only (§22.3). */
 export const reportSong = (id: string, reason: string) => import('./library/sharedStore.ts').then((s) => s.reportSong(id, reason));
