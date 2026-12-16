@@ -1,5 +1,15 @@
 // WAV writing, MP3 encoding and a MIDI note counter. Plan §3.9.
 
+/**
+ * How much audio alphaTab should keep ready, in milliseconds. Its output works in blocks of
+ * 4096 samples and asks for half its buffer at a time, so it needs room for two: with one, half
+ * rounds to zero, it never asks, and the synth is silent. alphaTab's usual 500 ms holds only one
+ * block on a Bluetooth headset in phone-call mode (16,000 Hz). Plan §27.
+ */
+export function synthBufferMs(sampleRate: number): number {
+  return Math.max(500, Math.ceil((2 * 4096 * 1000) / sampleRate));
+}
+
 /** Interleaved float samples (-1..1) to 16-bit PCM. */
 export function toInt16(samples: Float32Array): Int16Array {
   const out = new Int16Array(samples.length);

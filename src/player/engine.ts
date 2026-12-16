@@ -4,7 +4,7 @@ import * as alphaTab from '@coderline/alphatab';
 import { transposeScoreJson } from '../lib/transpose.ts';
 import { prettyChord } from '../lib/chords.ts';
 import { DETECTED_ID, detectedChords } from '../lib/tabSheet.ts';
-import { concatFloat32, encodeWav, toInt16 } from '../lib/audio.ts';
+import { concatFloat32, encodeWav, synthBufferMs, toInt16 } from '../lib/audio.ts';
 import type { Prefs } from '../prefs.ts';
 
 export const MIN_SPEED = 0.15;
@@ -37,6 +37,14 @@ function soundFontBytes(url: string, progress: (loaded: number, total: number) =
     soundFonts.set(url, bytes);
   }
   return bytes;
+}
+
+/** synthBufferMs for whatever the sound is going out of right now. */
+function outputBufferMs(): number {
+  const ctx = new AudioContext();
+  const ms = synthBufferMs(ctx.sampleRate);
+  void ctx.close();
+  return ms;
 }
 
 export interface TrackState {
@@ -246,6 +254,7 @@ export class Engine {
         enablePlaybackRangeSelection: false,
         resetPlaybackRangeOnClick: false,
         positionUpdateIntervalInMilliseconds: 40,
+        bufferTimeInMilliseconds: outputBufferMs(),
       },
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } as any);
@@ -935,6 +944,7 @@ export class Engine {
     if (settings.playerMode !== mode) {
       this.pendingTick = this.api.tickPosition;
       settings.playerMode = mode;
+      if (!external) settings.bufferTimeInMilliseconds = outputBufferMs(); // the output may have changed since
       this.set({ external, playerReady: external });
       this.api.updateSettings();
       if (external) this.attach(handler);

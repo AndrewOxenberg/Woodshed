@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import * as alphaTab from '@coderline/alphatab';
 import { parseChord, spellingFor, transposeChord } from './chords.ts';
 import { transposeScoreJson } from './transpose.ts';
-import { encodeWav, wavSeconds, countMidiNotes } from './audio.ts';
+import { encodeWav, wavSeconds, countMidiNotes, synthBufferMs } from './audio.ts';
 
 const LIBRARY = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'library', 'songsterr');
 const Json = alphaTab.model.JsonConverter;
@@ -126,4 +126,13 @@ test('midi: the byte-level note counter agrees with alphaTab, and with the score
   }
   assert.equal(struck, 5493);
   assert.equal(counted, 5487);
+});
+
+test('synth buffer: room for two of alphaTab\'s blocks at every output rate (plan §27)', () => {
+  // alphaTab's own sum, from AlphaSynthWebWorkletProcessor: under 2, it never asks for sound.
+  const blocks = (rate: number) => Math.floor((synthBufferMs(rate) * rate) / 1e3 / 4096);
+  for (const rate of [8000, 11025, 16000, 22050, 24000, 32000, 44100, 48000, 96000, 192000]) assert.ok(blocks(rate) >= 2, `${rate} Hz: ${blocks(rate)}`);
+  assert.equal(synthBufferMs(16000), 512);
+  assert.equal(synthBufferMs(44100), 500);
+  assert.equal(synthBufferMs(48000), 500);
 });

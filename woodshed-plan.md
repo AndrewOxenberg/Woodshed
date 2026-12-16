@@ -2346,3 +2346,54 @@ Checks:
     the Songsterr sheet;
   - Time Flows Ever Onward (an uploaded file) draws with its video.
 - Live site: not deployed yet.
+
+## §27 No synth sound on a phone-call headset (2026-12-13)
+
+Andrew: "the synth sound on woodshed stopped working all of the sudden".
+
+### §27.1 Cause
+
+Windows had switched the default output to "Headset (X-GO Hands-Free AG
+Audio)", the Bluetooth headset's phone-call mode, which runs at 16,000 Hz.
+alphaTab's audio worklet sizes its buffer as
+
+    bufferCount = floor(bufferTimeInMilliseconds * sampleRate / 1000 / 4096)
+
+and asks for `bufferCount / 2 | 0` blocks at a time. Woodshed used alphaTab's
+default of 500 ms, so at 16,000 Hz that is 1 block, and half of 1 is 0: the
+worklet never asks for a sample. The player says "playing", the cursor stays
+on bar 1, nothing sounds and nothing is logged. Every output under 16,384 Hz
+does this. Seen on disk and on the live site (both reported 16,000 Hz,
+position 0, level 0, no sample requests). The video's "Full mix" is not
+alphaTab's audio, so it kept working.
+
+### §27.2 Fix
+
+- `synthBufferMs(sampleRate)` in `src/lib/audio.ts`: 500 ms, or however long
+  two blocks take when that is longer (512 ms at 16,000 Hz, 1,024 ms at
+  8,000 Hz). Outputs at 16,384 Hz and up keep exactly what they had.
+- The engine reads the output's rate and sets `bufferTimeInMilliseconds`
+  before each synth player alphaTab creates: at the start, and on every
+  switch from a recording back to the synth.
+
+### §27.3 Checks
+
+- Unit test: at every common rate the worklet's formula gives 2 blocks or
+  more, and 44,100 / 48,000 Hz stay at 500 ms.
+- In the browser at the headset's real 16,000 Hz: a song without a video
+  plays and the cursor moves; a song with a video switched Full mix -> Synth
+  plays too.
+
+### §27.4 Results
+
+- `npx tsc` clean, `npm test` 55 passing (the new rate test included),
+  `npm run build` OK.
+- Earrings (no video) at the headset's real 16,000 Hz: buffer 512 ms, the
+  worklet's output level 0.03–0.065, and the position ran at about real time
+  (280 -> 5,640 ms in 5.3 s, "Bar 4 of 22").
+- Johnny B. Goode (video, Full mix) switched to Synth with the page's audio
+  forced to 16,000 Hz (the headset had left call mode by then): buffer 512 ms,
+  context 16,000 Hz, position 2,361 -> 7,361 ms in 5 s. Switched back to Full
+  mix afterwards.
+- Until this ships, the fix on the user's side is to pick "Headphones (X-GO
+  Stereo)" as the Windows output, then reload.
