@@ -433,7 +433,7 @@ function HelpPanel({ onClose }: { onClose: () => void }) {
         <div><dt>Slow it down</dt><dd>Press S and pick a speed. The pitch stays the same.</dd></div>
         <div><dt>Change key</dt><dd>Press K. "Move the tab" rewrites the frets. "Shift the sound" keeps the frets and changes what you hear.</dd></div>
         <div><dt>Hear less of the band</dt><dd>Press T. Turn the backing down, or use S and M on a track to solo or mute it.</dd></div>
-        <div><dt>See sheet music or more tracks</dt><dd>View switches between tab and sheet. Show in the Tracks panel adds a track to the page.</dd></div>
+        <div><dt>See sheet music or more tracks</dt><dd>Tab and Sheet at the top switch the page. View can stack both. Show in the Tracks panel adds a track to the page.</dd></div>
         <div><dt>Play along with the band</dt><dd>Recording (or V) swaps the synth for the song's YouTube recording: the full mix, a backing track without your part, or a playthrough. The tab follows the video.</dd></div>
         <div><dt>One bar at a time</dt><dd>The ⋮ under a bar loops it, plays from it, or picks which track it shows when a part is split over two tracks.</dd></div>
         <div><dt>Strum along</dt><dd>View, then Chords: the words with the chords over them. Capo, Simplify, Diagrams and Autoscroll sit above the sheet. Detect chords names the chords in a tab that has none.</dd></div>

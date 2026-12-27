@@ -2397,3 +2397,21 @@ alphaTab's audio, so it kept working.
   mix afterwards.
 - Until this ships, the fix on the user's side is to pick "Headphones (X-GO
   Stereo)" as the Windows output, then reload.
+
+## §28 Tab / Sheet toggle on every song (2026-12-26)
+
+Sheet view was two clicks away (View, then Sheet). A **Tab / Sheet** toggle
+now sits in the top bar of every song.
+
+- It sets the same `view` pref as the View panel (§15.1), so the choice
+  carries across songs and reloads. Both lights up both halves; Chords
+  lights up neither, and either half leaves Chords.
+- Hidden when no picked or shown track has strings (drums alone): those
+  are always notation, so there is nothing to switch.
+- Phone width: the top bar wraps to two rows, with the track and the toggle
+  on the second, so the title and track name stay readable.
+
+Checked in Chromium at 1280 and 375 px with an alphaTex guitar and drums
+song and a text tab: each half draws only its own staff, the choice
+survives a reload, the cursor keeps its place, no sideways page scroll.
+Not checked: songs in the shared library, and Safari or Firefox.

@@ -154,6 +154,11 @@ a { color: var(--accent); }
   display: grid; text-align: left; max-width: 44vw; padding: 5px 12px; min-height: 38px;
   border: 1px solid var(--line); border-radius: 9px; background: var(--paper);
 }
+/* Tab or sheet music, on every song. Plan §28. */
+.notation-toggle { display: inline-flex; flex: none; padding: 2px; border: 1px solid var(--line); border-radius: 9px; background: var(--paper); }
+.notation-toggle button { min-height: 32px; padding: 0 12px; border: 0; border-radius: 7px; background: none; color: var(--ink-2); font-weight: 600; font-size: 14px; }
+.notation-toggle button:hover { color: var(--ink); }
+.notation-toggle button[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent); }
 .help-btn { font-weight: 700; font-size: 16px; }
 .track-chip:hover { border-color: var(--ink-3); }
 .track-chip-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -464,10 +469,14 @@ button.cs-chord:hover { text-decoration: underline; }
   .tools { flex-basis: 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   .tools-gap { display: none; }
   .panel { left: 10px; right: 10px; width: auto; }
-  .topbar { gap: 6px; padding-inline: 6px; }
+  /* Two rows: the song and its buttons, then the track and the tab/sheet toggle. */
+  .topbar { gap: 6px; padding-inline: 6px; flex-wrap: wrap; }
+  .song-id { flex-basis: 40%; }
+  .track-chip { order: 1; flex: 1 1 55%; min-width: 0; }
+  .notation-toggle { order: 2; margin-left: auto; }
   .back { padding: 0 6px; }
   .back-label { display: none; }
-  .track-chip { max-width: 38vw; }
+  .track-chip { max-width: none; }
   .track-chip-tuning { display: none; }
   .score-page { padding: 8px 8px 32px; }
   .chord-sheet { padding: 0 8px 40px; }

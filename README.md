@@ -32,7 +32,8 @@ does, why it was built that way, and what was measured in the browser.
   ASCII tab. Search, favorites, and a guitar / bass / drums filter.
   Adding from a Songsterr link was removed on 2026-12-11 (plan §26);
   songs added that way before still open, with what was saved with them.
-- **Views.** Tab, standard notation, or both stacked. Drums always draw as
+- **Views.** Tab, standard notation, or both stacked. A Tab / Sheet toggle
+  sits at the top of every song. Drums always draw as
   drum notation. Show extra tracks under the one you are playing.
 - **Chords view.** The words with chord names over them, or a bar-by-bar
   chord chart for songs without words. Uses Songsterr's own chord sheet when

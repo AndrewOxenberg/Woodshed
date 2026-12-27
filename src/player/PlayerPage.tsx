@@ -39,6 +39,17 @@ function Tool({ label, value, hint, pressed, open, onClick }: {
   );
 }
 
+/** Tab or sheet music in one click, on every song. The same setting as the View panel, so Both lights up both. Plan §28. */
+function NotationToggle() {
+  const { view } = usePrefs();
+  return (
+    <div className="notation-toggle" role="group" aria-label="Notation">
+      <button type="button" aria-pressed={view === 'tab' || view === 'both'} title="Show tab (fret numbers)" onClick={() => setPrefs({ view: 'tab' })}>Tab</button>
+      <button type="button" aria-pressed={view === 'sheet' || view === 'both'} title="Show sheet music (notes on a staff)" onClick={() => setPrefs({ view: 'sheet' })}>Sheet</button>
+    </div>
+  );
+}
+
 function Transport({ engine, panel, toggle, recording, controls }: {
   engine: Engine; panel: PanelName | null; toggle: (p: PanelName) => void; recording: { has: boolean; label: string };
   controls: { on: boolean; showing: boolean; toggle: () => void };
@@ -297,6 +308,8 @@ export function PlayerPage({ id, track, theme }: { id: string; track: number | n
   const title = state?.title || entry?.title || '';
   const artist = state?.artist || entry?.artist || '';
   const current = state?.tracks[state.trackIndex];
+  // Drums and other tracks without strings are always notation, so there is nothing to switch.
+  const hasTab = !!state && [state.home, ...state.also].some((i) => state.tracks[i]?.tuning);
   const favorite = prefs.favorites.includes(id);
   const problem = loadError ?? (state?.status === 'error' ? state.error : null);
   const chords = prefs.view === 'chords';
@@ -406,6 +419,7 @@ export function PlayerPage({ id, track, theme }: { id: string; track: number | n
           <h1>{title || 'Loading…'}</h1>
           {artist && <p>{artist}</p>}
         </div>
+        {hasTab && <NotationToggle />}
         {current && (
           <button type="button" className="track-chip" aria-expanded={panel === 'mixer'} title="Tracks (T)" onClick={() => toggle('mixer')}>
             <span className="track-chip-name">{current.name}</span>
