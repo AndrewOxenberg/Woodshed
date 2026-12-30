@@ -2415,3 +2415,52 @@ Checked in Chromium at 1280 and 375 px with an alphaTex guitar and drums
 song and a text tab: each half draws only its own staff, the choice
 survives a reload, the cursor keeps its place, no sideways page scroll.
 Not checked: songs in the shared library, and Safari or Firefox.
+
+## §29 Quiet mixes play at normal loudness (2026-12-29)
+
+Andrew: the synth in Santeria V2 (shared library) is far too quiet, with
+every slider where it is on other songs.
+
+### §29.1 Cause
+
+- Each track's level is saved in the score (`playbackInfo.volume`, 0 to 16).
+  Santeria V2 has 7, 4, 5, 7 and 6. Every track of the 13 songs in the local
+  library has 15.
+- alphaTab sends the level as MIDI volume and the synth cubes it, so 7 is
+  20 dB under 15, not half. Rendered at 44.1 kHz (first 60 s), local songs
+  given Santeria's levels came out 20 to 23 dB quieter.
+- When the synth is ready, alphaTab also sets the shown tracks' sliders to
+  `volume / 16`, after the engine has set them. That cut the lead again
+  (7 dB at level 7) and undid the lead volume slider until it was next moved.
+
+### §29.2 Fix
+
+- `src/lib/mix.ts`: if the loudest level in a score is under 15, multiply
+  every level (volume changes inside the song too) by one factor that brings
+  the loudest to 15. One factor keeps the song's own balance. Songs already
+  at 15 or more, and songs with every level at 0, are left alone.
+- The engine does this in `prepare`, so it also holds after a transpose. The
+  saved file is not changed, so no song needs importing again. Downloads
+  (Guitar Pro, MIDI, audio) get the raised levels.
+- The engine sets the track sliders again once the synth is ready.
+
+### §29.3 Results
+
+- `npx tsc` clean, `npm test` 60 passing (5 new), `vite build` OK.
+- In the player at 48 kHz, 70% volume, first 11 s of Tennessee Whiskey given
+  Santeria's levels in memory (level from the worklet's output):
+
+  | | Before | After | Song as saved (all 15) |
+  |---|---|---|---|
+  | Whole mix | -47.3 dB | -27.3 dB | -25.5 dB |
+  | Lead alone (level 5) | -68.1 dB | -38.3 dB | not measured |
+
+- Lead volume at 30%, lead alone, straight after opening: -30.3 dB before
+  (the slider was ignored), -40.2 dB after.
+- The raised levels hold through a transpose and back.
+- Rendered offline at full volume, no raised song peaked higher than the
+  same song as saved, so this adds no clipping.
+- Not checked: Santeria V2 itself with the fix. It is only in the shared
+  library, so that waits for a deploy.
+- Its second and third guitars stay well under the first (level 4 against 7
+  is 15 dB), because that is the balance saved in the tab.

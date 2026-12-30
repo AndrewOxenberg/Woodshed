@@ -5,6 +5,7 @@ import { transposeScoreJson } from '../lib/transpose.ts';
 import { prettyChord } from '../lib/chords.ts';
 import { DETECTED_ID, detectedChords } from '../lib/tabSheet.ts';
 import { concatFloat32, encodeWav, synthBufferMs, toInt16 } from '../lib/audio.ts';
+import { boosted, mixBoost } from '../lib/mix.ts';
 import type { Prefs } from '../prefs.ts';
 
 export const MIN_SPEED = 0.15;
@@ -277,7 +278,11 @@ export class Engine {
       this.set({ layout: this.state.layout + 1, status: 'ready', error: null });
     });
     api.soundFontLoad.on((e) => this.set({ soundProgress: e.total ? e.loaded / e.total : 0 }));
-    api.playerReady.on(() => this.set({ playerReady: true, soundProgress: 1 }));
+    api.playerReady.on(() => {
+      // alphaTab has just set the shown tracks' sliders from the score, over ours. Plan §29.
+      this.applyVolumes();
+      this.set({ playerReady: true, soundProgress: 1 });
+    });
     api.midiLoaded.on(() => this.onMidiLoaded());
     api.playerStateChanged.on((e) => {
       const playing = e.state === alphaTab.synth.PlayerState.Playing;
@@ -453,8 +458,20 @@ export class Engine {
     }
   }
 
+  /** Bring a mix saved at low levels up to the loudness of other songs. Plan §29. */
+  private raiseQuietMix(score: alphaTab.model.Score) {
+    const changes = score.tracks.flatMap((t) => t.staves).flatMap((s) => s.bars).flatMap((b) => b.voices)
+      .flatMap((v) => v.beats).flatMap((b) => b.automations)
+      .filter((a) => a.type === alphaTab.model.AutomationType.Volume);
+    const boost = mixBoost([...score.tracks.map((t) => t.playbackInfo.volume), ...changes.map((a) => a.value)]);
+    if (boost === 1) return;
+    for (const t of score.tracks) t.playbackInfo.volume = boosted(t.playbackInfo.volume, boost);
+    for (const a of changes) a.value = boosted(a.value, boost);
+  }
+
   /** Everything a freshly built score needs before it is drawn. */
   private prepare(score: alphaTab.model.Score) {
+    this.raiseQuietMix(score);
     this.setStaves(score);
     this.setMultirest(score);
     this.setClefs(score);
